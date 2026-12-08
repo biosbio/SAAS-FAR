@@ -1,0 +1,873 @@
+﻿Esta conversa foi gerada com o Duck.ai (https://duck.ai) usando o modelo Claude Haiku 5.5 da Anthropic. Os chats com IA podem apresentar informações incorretas ou ofensivas (consulta https://duckduckgo.com/duckai/privacy-terms para obter mais informações).
+
+====================
+
+Pedido do utilizador 1 de 18 - 08/12/2026, 21:01:48:
+oi
+
+Claude Haiku 5.5:
+Oi! What can I help you with today?
+
+--------------------
+
+Pedido do utilizador 2 de 18 - 08/12/2026, 21:02:40:
+poso te conectar a uma pasta e vc editar os ficheiros diretamente?
+
+Claude Haiku 5.5:
+<!--  -->
+**Não, não consigo ligar-me a uma pasta do seu computador nem editar ficheiros diretamente.** Neste chat só posso ler o texto que colar aqui e devolver-lhe a versão editada.
+
+Para trabalhar com vários ficheiros, pode:
+
+- **Colar o conteúdo** de cada ficheiro (ou de uma parte) aqui, dizer o que pretende mudar, e eu devolvo o texto corrigido ou reescrito para copiar de volta.
+- **Usar uma ferramenta com acesso a pastas**, como o Claude Code (que funciona no terminal ou no IDE) ou outro assistente de programação que tenha permissão para ler e alterar ficheiros locais. Nessas ferramentas, a IA edita os ficheiros no seu computador, mas deve rever as alterações antes de as aceitar.
+
+Que tipo de ficheiros são e o que pretende fazer com eles? Se forem muitos, posso sugerir a melhor forma de organizar o trabalho.
+
+--------------------
+
+Pedido do utilizador 3 de 18 - 08/12/2026, 21:03:55:
+queria criar um sistema de gerencia de farmacias
+
+Claude Haiku 5.5:
+<!--  -->
+**Um sistema de gestão de farmácias é um projeto viável, e posso ajudar em várias partes dele**, desde o desenho da base de dados até ao código. Para começar, convém saber o âmbito que tem em mente, porque um sistema para uma farmácia de bairro é bastante diferente de um para uma rede com várias lojas.
+
+### Módulos mais comuns
+
+| Módulo | O que faz | Complexidade |
+|---|---|---|
+| **Stock e inventário** | Regista entradas e saídas, controla lotes e validades, alerta para produtos em falta ou a expirar | Média |
+| **Vendas (POS)** | Emite faturas ou talões, aceita vários métodos de pagamento, associa vendas a clientes | Média |
+| **Receitas médicas** | Regista prescrições, valida a medicação sujeita a receita e guarda o histórico | Alta |
+| **Clientes e fidelização** | Cadastro de clientes, histórico de compras, pontos ou descontos | Baixa a média |
+| **Fornecedores e compras** | Gere encomendas, faturas de fornecedores e preços de compra | Média |
+| **Relatórios** | Vendas por período, produtos mais vendidos, margens, stock parado | Média |
+| **Utilizadores e permissões** | Perfis para farmacêutico, técnico e administrador, com registo de ações | Baixa |
+
+### Pontos a decidir antes de avançar
+
+- **Stack tecnológica:** tem preferência por alguma linguagem ou framework (por exemplo, Python com Django, Node.js, C# ou PHP)? Ou prefere uma aplicação web, desktop ou ambas?
+- **Base de dados:** PostgreSQL e MySQL são escolhas comuns e robustas para este tipo de dados.
+- **Âmbito:** pretende uma farmácia só, ou a gestão de várias lojas com stock partilhado?
+- **Requisitos legais:** em Portugal, o software de faturação tem de cumprir regras da Autoridade Tributária, como a certificação de software e o formato do SAF-T. A medicação comparticipada também segue regras do SNS e da ANF. Convém confirmar isto junto da entidade competente, porque não sou advogado nem consultor fiscal.
+- **Integrações:** precisa de ligar-se a algum sistema existente, como terminais de pagamento, balanças ou o sistema de faturação?
+
+Diga-me também se pretende apenas um protótipo para aprender, uma versão para uso real ou um desenho de arquitetura. Com essa informação, posso propor a estrutura da base de dados ou começar pelo primeiro módulo, por exemplo o de stock com controlo de lotes e validades.
+
+--------------------
+
+Pedido do utilizador 4 de 18 - 08/12/2026, 21:05:29:
+queria um saas que eu modifico e vendo para outras farmacias
+
+Claude Haiku 5.5:
+<!--  -->
+**Um SaaS de gestão de farmácias é um modelo de negócio sólido, mas há três áreas que exigem atenção desde o início: a arquitetura, a conformidade legal e o modelo comercial.** Se planear isto com cuidado, o produto pode servir muitas farmácias sem que tenha de manter uma instalação separada para cada cliente.
+
+| Área | O que precisa de considerar | Porque importa |
+|---|---|---|
+| **Arquitetura multi-tenant** | Uma única aplicação e base de dados partilhadas, com os dados de cada farmácia isolados (por exemplo, com um identificador de tenant em todas as tabelas) | Permite atualizar tudo de uma vez e reduz custos de manutenção |
+| **Personalização** | Separar o núcleo do produto das alterações específicas de cada cliente, usando configurações, módulos opcionais e plugins | Evita que cada cliente crie uma versão diferente que ninguém consegue manter |
+| **Dados de saúde (RGPD)** | Dados de receitas e histórico de medicação são dados de saúde, com proteção reforçada. Como subcontratante, precisa de um acordo de tratamento de dados (DPA) com cada farmácia | Violações podem gerar coimas elevadas e perda de confiança |
+| **Faturação** | Software de faturação em Portugal tem de cumprir requisitos da Autoridade Tributária, incluindo certificação e o formato SAF-T | Sem isto, o produto não pode ser usado legalmente para faturar |
+| **Medicamentos** | Regras de comparticipação, prescrição e dispensa, além de dados de catálogo (como o Infarmed) | Erros aqui têm impacto direto nos utentes e nas farmácias |
+| **Modelo comercial** | Subscrição mensal por farmácia, com planos diferentes por número de utilizadores ou funcionalidades | Receita recorrente e previsível |
+| **Suporte e disponibilidade** | Backups, monitorização, SLA e um canal de suporte com tempos de resposta definidos | As farmácias não podem parar, sobretudo ao balcão |
+
+### Próximos passos sugeridos
+
+1. **Definir o MVP:** escolher apenas dois ou três módulos para o primeiro lançamento, normalmente stock, vendas e relatórios.
+2. **Validar com farmácias reais:** fazer entrevistas com farmacêuticos e gerentes antes de programar muito. Eles dirão o que realmente lhes falta e o que já usam.
+3. **Confirmar a parte legal:** verificar com a AT os requisitos de certificação de software e com um advogado especializado em RGPD e saúde os contratos e o tratamento de dados.
+4. **Escolher a stack:** para SaaS multi-tenant, uma combinação comum é Django ou Node.js no backend, PostgreSQL na base de dados e uma aplicação web responsiva.
+
+Tem já alguma experiência em desenvolvimento e sabe que stack prefere? E já tem contacto com alguma farmácia que possa ser cliente piloto? Com essas respostas, posso propor a arquitetura da base de dados ou um plano de desenvolvimento faseado.
+
+Nota: não sou advogado nem consultor fiscal, por isso confirme os requisitos legais com profissionais qualificados.
+
+--------------------
+
+Pedido do utilizador 5 de 18 - 08/12/2026, 21:06:50:
+eu estou na guine bissau e no saas nao vou guardar receitas de clientes
+
+Claude Haiku 5.5:
+<!--  -->
+Boa decisão: não guardar receitas reduz bastante a sensibilidade dos dados, mas não elimina as obrigações, porque registos de vendas e de clientes continuam a ser dados pessoais. Como as regras da Guiné-Bissau são diferentes das portuguesas, vou pesquisar o enquadramento local antes de dar mais detalhes.<!--  -->
+
+**Na Guiné-Bissau, as fontes que consultei indicam que não existe uma lei geral de proteção de dados pessoais nem uma autoridade de controlo, o que é menos exigente do que em Portugal.** Isto não significa que possa ignorar a privacidade. Há outras regras aplicáveis, e o mercado de SaaS costuma exigir padrões mais altos.
+
+Segundo um levantamento de dezembro de 2026, a Guiné-Bissau não tem uma lei de proteção de dados em vigor nem um regulador estabelecido. [1] Outro guia de 2026 confirma que não existe uma lei geral de dados pessoais, que os dados pessoais não estão definidos na lei nacional e que não há regras específicas sobre transferências de dados para o estrangeiro. Mantém-se, porém, a Lei de Base das Tecnologias de Informação e Comunicação (Lei n.º 5/2010), que trata de telecomunicações, e a proteção constitucional da privacidade. [2]
+
+Encontrei também uma referência a uma lei de 2018 (Lei n.º 9/2018), mas a fonte é um site comercial que a descreve como "dormente", e não consegui confirmá-la em fontes oficiais. Por isso, não a tome como certa sem verificar.
+
+### O que isto significa para o seu SaaS
+
+- **Não guardar receitas reduz bastante o risco**, porque são os dados mais sensíveis que uma farmácia gera.
+- **Os dados de clientes e vendas continuam a ser dados pessoais.** Recomendo recolher só o mínimo necessário, como nome e contacto, e proteger o acesso com autenticação forte e backups cifrados.
+- **Se algum cliente tiver operações na União Europeia** ou em países da CEDEAO com leis mais rigorosas, essas regras podem aplicar-se indiretamente.
+- **Verifique as regras de faturação e de farmácias** junto do Ministério da Saúde e das autoridades fiscais da Guiné-Bissau, porque não consegui confirmar os requisitos específicos.
+
+Antes de vender a clientes, convém consultar um advogado guineense para confirmar o enquadramento atual, sobretudo se o contrato envolver dados ou alojamento fora do país. Não sou advogado, por isso esta informação serve apenas como ponto de partida.
+
+Se quiser, posso ajudar a desenhar o modelo de dados mínimo para o sistema ou um texto de política de privacidade simples para as farmácias clientes.
+
+Ler mais
+[1] Data Protection in Guinea-Bissau: Law, Regulator, Enforcement - Research Hub — https://research.lawlab.africa/guinea-bissau/
+[2] AI Regulation in Guinea-Bissau | Levellers.ai — https://www.levellers.ai/what-is/ai-regulation-guinea-bissau
+
+--------------------
+
+Pedido do utilizador 6 de 18 - 08/12/2026, 21:07:48:
+nao vou ingnorar os dados, nem vamos expor
+
+Claude Haiku 5.5:
+<!--  -->
+Essa é a postura certa, e é também uma vantagem comercial: as farmácias confiam mais num fornecedor que explica como protege os dados.
+
+Algumas práticas concretas que podem aplicar desde o início:
+
+- **Isolamento entre farmácias:** cada farmácia só vê os seus dados, com verificação do tenant em todas as consultas, não só na interface.
+- **Acesso por perfil:** o balcão vê vendas e stock, mas não relatórios financeiros completos nem dados de clientes que não precise de consultar.
+- **Autenticação forte:** palavras-passe com hash (bcrypt ou Argon2), limite de tentativas de login e, se possível, autenticação em dois passos para administradores.
+- **Cifragem:** HTTPS em todo o lado, cifragem dos backups e, para dados muito sensíveis, cifragem no nível da aplicação.
+- **Registo de auditoria:** guardar quem alterou stock, preços ou dados de clientes, e quando.
+- **Backups testados:** cópias automáticas fora do servidor principal, com restauros ensaiados periodicamente.
+- **Minimização:** recolher apenas o que a venda exige, e apagar ou anonimizar dados de clientes que deixem de ser necessários.
+- **Acordo escrito com cada farmácia:** deixar claro quem é responsável pelos dados, quem tem acesso e o que acontece ao sair do serviço.
+
+Se quiser, posso ajudar a escrever uma política de privacidade simples e clara para as farmácias clientes, ou a desenhar as permissões por perfil.
+
+--------------------
+
+Pedido do utilizador 7 de 18 - 08/12/2026, 21:11:21:
+isso
+
+Claude Haiku 5.5:
+<!--  -->
+Quer que eu avance com a **política de privacidade simples** para as farmácias clientes, ou com o **desenho das permissões por perfil**? Diga-me qual dos dois e, se possível, o nome da farmácia piloto ou os perfis que já tem em mente (por exemplo, balcão, gerente e administrador).
+
+--------------------
+
+Pedido do utilizador 8 de 18 - 08/12/2026, 21:12:18:
+quero documentação completa de todos os requesitos a ser criado lembrando que cada cliente pode qurer alterar logo, foto 
+
+Claude Haiku 5.5:
+<!--  -->
+## Visão geral
+
+Este documento descreve os requisitos de um sistema SaaS multi-farmácia, em que várias farmácias usam a mesma aplicação com dados e identidade visual separados. Está organizado por áreas funcionais, não-funcionais e de personalização. Os requisitos marcados como **Obrigatório** são necessários para o lançamento, e os marcados como **Desejável** podem ficar para uma fase seguinte.
+
+## Perfis e permissões
+
+| Perfil | Pode fazer | Não pode fazer |
+|---|---|---|
+| **Administrador da farmácia** | Gerir utilizadores, configurar a farmácia, alterar logótipo e fotos, ver todos os relatórios | Aceder a dados de outras farmácias |
+| **Gerente** | Ver relatórios, aprovar encomendas, ajustar preços e stock | Alterar configurações técnicas ou apagar registos de auditoria |
+| **Farmacêutico** | Validar receitas (se aplicável), dispensar medicamentos, consultar histórico de clientes | Alterar preços ou configurações |
+| **Técnico de farmácia** | Registar vendas, consultar stock e clientes | Ver relatórios financeiros, alterar preços |
+| **Operador de suporte (interno)** | Apoiar a farmácia com acesso mediante autorização expressa e registada | Ver dados de clientes sem pedido e registo |
+
+## Requisitos funcionais
+
+### Stock e inventário
+- **Obrigatório:** registar produtos com código interno, código de barras, nome, categoria, preço de compra e preço de venda.
+- **Obrigatório:** controlar stock por lote, com data de validade e alertas para produtos a expirar (configurável, por exemplo, 90 dias antes).
+- **Obrigatório:** registar entradas, saídas, devoluções e ajustes de inventário, com motivo e utilizador.
+- **Obrigatório:** alertar para stock abaixo do mínimo definido por produto.
+- **Desejável:** inventário físico com contagem e comparação com o sistema.
+
+### Vendas (ponto de venda)
+- **Obrigatório:** emitir venda com um ou mais produtos, descontos autorizados e métodos de pagamento (numerário, cartão, transferência, pagamento móvel).
+- **Obrigatório:** emitir fatura ou talão conforme as regras fiscais aplicáveis no país da farmácia.
+- **Obrigatório:** impedir venda de produto sem stock ou com lote expirado.
+- **Obrigatório:** funcionar em modo de contingência (offline) com sincronização posterior, porque a ligação à internet pode falhar.
+- **Desejável:** leitura de código de barras com câmara ou leitor USB.
+
+### Medicamentos e receitas
+- **Obrigatório:** marcar produtos que exigem receita, com alerta no momento da venda.
+- **Nota:** a farmácia não guarda receitas no sistema, conforme a decisão tomada. O sistema apenas regista que a venda foi feita e, se a farmácia o exigir, o número de referência da receita em papel, sem imagem nem texto clínico.
+- **Obrigatório:** registar a dispensa de medicamentos com stock controlado, com identificação do farmacêutico responsável.
+
+### Clientes
+- **Obrigatório:** cadastro com nome, contacto (telefone ou email, opcional) e data de nascimento (opcional).
+- **Obrigatório:** o cliente pode pedir a correção ou o apagamento dos seus dados, com resposta registada.
+- **Desejável:** pontos de fidelização e histórico de compras.
+
+### Fornecedores e compras
+- **Obrigatório:** cadastro de fornecedores, encomendas, receção de mercadoria e registo do preço de compra por lote.
+- **Desejável:** comparação de preços entre fornecedores.
+
+### Relatórios
+- **Obrigatório:** vendas por dia, semana e mês; produtos mais vendidos; stock parado; produtos a expirar; margens.
+- **Obrigatório:** exportação em Excel ou PDF.
+- **Desejável:** relatórios agendados por email.
+
+## Personalização por farmácia (logótipo, fotos e identidade visual)
+
+Cada farmácia pode querer alterar o seu logótipo e fotografias a qualquer momento. Este requisito deve ser tratado como funcionalidade de primeira classe.
+
+### Elementos personalizáveis
+
+| Elemento | Onde aparece | Requisito |
+|---|---|---|
+| **Logótipo** | Cabeçalho do sistema, faturas, talões, relatórios | Obrigatório: upload, pré-visualização e substituição |
+| **Nome comercial e NIF** | Faturas, talões, relatórios | Obrigatório |
+| **Fotografia da farmácia** | Página inicial, ecrã de login (opcional) | Obrigatório |
+| **Cores principais** | Interface do sistema | Desejável |
+| **Fotografias de produtos** | Catálogo e ponto de venda | Desejável |
+| **Fotografia de perfil do utilizador** | Cabeçalho pessoal | Desejável |
+| **Mensagem no rodapé da fatura** | Faturas e talões | Obrigatório |
+
+### Regras técnicas para ficheiros
+
+- **Formatos aceites:** PNG, JPG e SVG para logótipos; PNG e JPG para fotografias.
+- **Tamanho máximo:** 2 MB por ficheiro (ajustável pelo administrador do sistema).
+- **Validação:** verificar o tipo real do ficheiro e não apenas a extensão, e remover metadados EXIF, que podem conter localização.
+- **Redimensionamento automático:** gerar versões otimizadas para ecrã e para impressão.
+- **Armazenamento isolado:** cada farmácia tem o seu espaço de ficheiros, com caminhos que não permitam acesso cruzado.
+- **Histórico de versões:** guardar as últimas versões do logótipo para permitir reverter.
+- **Atualização imediata:** a alteração aparece em todo o sistema sem reinício, e nas faturas emitidas a partir desse momento.
+- **Faturas já emitidas:** não devem mudar. Guardar a versão do logótipo usada em cada fatura, ou o próprio ficheiro, para que documentos antigos permaneçam iguais.
+- **Permissão:** só o administrador da farmácia pode alterar a identidade visual.
+
+### Configurações e limites
+
+- Cada farmácia tem um pacote de configuração (nome, NIF, morada, logótipo, cores, mensagens de rodapé) guardado separadamente do código da aplicação.
+- Alterações de configuração ficam registadas no registo de auditoria, com data, utilizador e valor anterior.
+- Mudanças que afetam documentos fiscais (como NIF ou nome legal) devem exigir confirmação dupla.
+
+## Requisitos não funcionais
+
+### Segurança
+- **Obrigatório:** isolamento total de dados entre farmácias, verificado em cada consulta ao servidor.
+- **Obrigatório:** comunicação sempre por HTTPS.
+- **Obrigatório:** palavras-passe com hash forte (bcrypt ou Argon2), bloqueio após tentativas falhadas e sessões com expiração.
+- **Obrigatório:** autenticação em dois passos para administradores.
+- **Obrigatório:** registo de auditoria imutável para vendas, alterações de preço, stock, configurações e acessos.
+- **Obrigatório:** cifragem de backups.
+- **Desejável:** testes de penetração antes do lançamento e periodicamente depois.
+
+### Disponibilidade e desempenho
+- **Obrigatório:** modo offline no ponto de venda, com sincronização automática.
+- **Obrigatório:** backups diários automáticos, com retenção mínima de 30 dias, e teste de restauro mensal.
+- **Obrigatório:** tempo de resposta do ponto de venda inferior a 1 segundo em condições normais.
+- **Desejável:** SLA definido com a farmácia (por exemplo, 99,5% de disponibilidade mensal).
+- **Desejável:** monitorização com alertas automáticos para falhas.
+
+### Usabilidade
+- **Obrigatório:** interface funcional em tablet e computador, com letra legível.
+- **Obrigatório:** idioma português; considerar crioulo em fase posterior, se houver procura.
+- **Desejável:** atalhos de teclado no ponto de venda.
+
+## Conformidade e privacidade
+
+- **Obrigatório:** recolher apenas os dados necessários para a venda e a faturação.
+- **Obrigatório:** política de privacidade escrita e acessível para os clientes das farmácias.
+- **Obrigatório:** acordo de serviço com cada farmácia, que defina responsabilidades sobre dados, acesso e saída do serviço.
+- **Obrigatório:** procedimento para exportar e apagar os dados de uma farmácia que cancele a subscrição, com prazo definido.
+- **Obrigatório:** confirmar com um advogado guineense os requisitos fiscais de faturação e as obrigações da farmácia em relação aos clientes.
+
+## Integrações
+
+- **Desejável:** terminais de pagamento (TPA), com registo automático da transação.
+- **Desejável:** leitores de código de barras e impressoras térmicas.
+- **Desejável:** exportação de dados para contabilidade.
+- **Fase posterior:** integração com fornecedores para encomendas automáticas.
+
+## Gestão de clientes e subscrição
+
+- **Obrigatório:** criação de nova farmácia (tenant) com configuração inicial guiada.
+- **Obrigatório:** planos de subscrição com limites definidos (número de utilizadores, funcionalidades).
+- **Obrigatório:** suspensão temporária de conta por falta de pagamento, sem apagar dados.
+- **Desejável:** faturação automática da subscrição ao cliente.
+
+## Critérios de aceitação de exemplo
+
+- Ao alterar o logótipo, a nova imagem aparece no cabeçalho do sistema em menos de 1 minuto.
+- Uma fatura emitida antes da alteração continua a mostrar o logótipo antigo.
+- Um utilizador de uma farmácia não consegue ver nem um único registo de outra farmácia, mesmo tentando alterar o identificador no endereço do navegador.
+- Após desligar a internet, o ponto de venda continua a emitir vendas e sincroniza ao reconectar sem perda de dados.
+
+## Questões em aberto
+
+1. Quais são os requisitos fiscais exatos de faturação na Guiné-Bissau para farmácias?
+2. Quantas farmácias são previstas no primeiro ano, e qual é o volume médio de vendas diárias?
+3. Haverá suporte a crioulo guineense na interface?
+4. Qual é a ligação de internet típica das farmácias-alvo? Isto define o grau de dependência do modo offline.
+5. Quem fará o suporte técnico e em que horário?
+
+Nota: este documento é um ponto de partida técnico. Os requisitos legais devem ser confirmados com um advogado ou consultor fiscal na Guiné-Bissau.
+
+--------------------
+
+Pedido do utilizador 9 de 18 - 08/12/2026, 21:20:33:
+Questões em aberto
+Quais são os requisitos fiscais exatos de faturação na Guiné-Bissau para farmácias?
+sobre as taxas governamentais fica a cuidado do dono da farmacia, os impostos sao pagos por eles
+Quantas farmácias são previstas no primeiro ano, e qual é o volume médio de vendas diárias?
+pelo menos 3
+Haverá suporte a crioulo guineense na interface?
+somente  portugues principal e ter ingles e frances como opção
+Qual é a ligação de internet típica das farmácias-alvo? Isto define o grau de dependência do modo offline.
+maior parte ofline e se tiver intert nao faz mal
+Quem fará o suporte técnico e em que horário?
+eu 18/7
+
+Claude Haiku 5.5:
+<!--  -->
+Obrigado pelas respostas. Ficam assim definidas as questões em aberto.
+
+## Respostas e impacto no projeto
+
+| Questão | Decisão | Impacto no sistema |
+|---|---|---|
+| Requisitos fiscais | Taxas e impostos são responsabilidade do dono da farmácia | O sistema emite faturas com os campos necessários (NIF, numeração sequencial, data, itens, totais e cliente) e não calcula nem entrega impostos ao Estado |
+| Número de farmácias no 1.º ano | Pelo menos 3 | Arquitetura multi-tenant já escolhida, adequada a este volume inicial |
+| Idiomas | Português como principal, com inglês e francês como opções | Crioulo guineense fica fora do âmbito inicial |
+| Conectividade | Maioria do tempo offline, com sincronização quando houver internet | O modo offline do POS é prioritário |
+| Suporte técnico | Assegurado por si, 18 horas por dia e 7 dias por semana (interpreto "18/7" desta forma) | Define a carga operacional e a necessidade de equipa de apoio |
+
+### Notas sobre a faturação
+
+Os requisitos formais das faturas (conteúdo obrigatório, numeração, séries, comunicação ou certificação à Direção-Geral de Impostos) devem ser confirmados junto da DGCI ou de um contabilista guineense antes de desenhar o módulo de faturação. Se a exigência for apenas uma fatura com campos fixos e numeração sequencial, o sistema pode cumpri-la sem cálculos fiscais complexos. Se houver obrigação de certificação de software, o processo muda e deve ser planeado desde já.
+
+Como o volume de vendas diárias ainda não foi indicado, convém estimá-lo com os primeiros clientes, porque isso influencia o dimensionamento da base de dados e do armazenamento de cópias de segurança.
+
+Sobre o suporte, 18 horas por dia durante 7 dias é exigente para uma só pessoa. Vale considerar um plano de substituição ou uma linha de emergência com horário reduzido, para evitar cansaço e pausas sem cobertura.
+
+Não sou advogado nem consultor financeiro, por isso a interpretação final das obrigações fiscais deve ser feita por um profissional habilitado.
+
+Se confirmar que o horário de suporte é mesmo 18h às 7h, ou se quis dizer outra coisa, posso ajustar o plano de suporte e de operações.
+
+--------------------
+
+Pedido do utilizador 10 de 18 - 08/12/2026, 21:23:33:
+o pagamento normalmente é dinheiro ou Orange money via digital ou cartao mas se a farmacia tiver maquinha seleciona opção cartao e passa na maquina e finaliza compra sem aitegrar api de pagamento assim tambem para pagamentos digital(Orange Money e Teletaku) ou PSI da cdeao
+
+Claude Haiku 5.5:
+<!--  -->
+Entendi. A farmácia recebe em dinheiro, Orange Money, Teletaku, PSI da CEDEAO ou cartão, e o cartão passa numa máquina física. Sem integração com API, o sistema regista o meio de pagamento e a referência, e não processa o pagamento.
+
+## Métodos de pagamento e registo
+
+| Método | O que o operador regista | Observações |
+|---|---|---|
+| Dinheiro | Valor recebido e troco | Entra no fecho de caixa |
+| Orange Money | Número de referência ou ID da transação | Confirmação manual pelo comprovativo |
+| Teletaku | Referência da transação | Confirmação manual pelo comprovativo |
+| PSI da CEDEAO | Referência da transação | Confirmação manual pelo comprovativo |
+| Cartão (máquina física) | Código de aprovação da máquina e tipo de cartão | Não guardar número completo do cartão |
+
+Para as opções digitais, o campo de referência deve ser obrigatório antes de a venda ser finalizada. Sem referência, a venda fica marcada como "pagamento pendente", e o gerente tem de a validar. Assim evita-se que uma venda seja dada como paga sem comprovativo.
+
+## Funcionalidades a prever
+
+- **Pagamento misto:** uma venda pode ser paga com vários métodos (por exemplo, parte em dinheiro e parte em Orange Money), com o valor distribuído por linha.
+- **Fecho de caixa diário:** por método, com o valor esperado pelo sistema e o valor real conferido pelo gerente, incluindo o extrato da máquina de cartão e dos serviços móveis.
+- **Estornos:** exigem motivo, utilizador responsável e registo no log de auditoria, sem apagar a venda original.
+- **Permissões:** só o gerente ou o administrador pode validar pagamentos pendentes e fechar caixa. O técnico não deve ter essa permissão.
+- **Offline:** o registo funciona sem internet, porque a confirmação é manual. A sincronização apenas envia os dados ao servidor.
+
+## Pontos de atenção
+
+Como o sistema não confirma os pagamentos automaticamente, o principal risco é a fraude interna ou o erro de digitação na referência. A reconciliação diária e os logs de auditoria são as principais defesas.
+
+Não sei com certeza como funcionam o Teletaku e o PSI da CEDEAO, nomeadamente se fornecem comprovativos com referência única, se têm extrato consultável e se permitem estornos. Pode indicar-me como são os comprovativos ou o extrato de cada um? Com isso, ajusto os campos obrigatórios e o processo de reconciliação.
+
+--------------------
+
+Pedido do utilizador 11 de 18 - 08/12/2026, 21:25:27:
+sobre horario so coloca isso a farmacia entra em contato e resolvemos se vai ser nomesmo dia ou vamos agendar.
+sobe totald e vendas por ano sao milhares de produtos vendidos por cada farmacia 
+é setor que sempre esta em alta 
+
+Claude Haiku 5.5:
+<!--  -->
+Entendido. O suporte fica sob pedido: a farmácia contacta-o e combinam se a resposta é no mesmo dia ou se a intervenção é agendada. Convém registar um modelo de pedido simples, com urgência, dados da farmácia, descrição do problema e hora de contacto, para que o atendimento fique organizado mesmo sem horário fixo.
+
+Sobre o volume, milhares de produtos vendidos por ano por farmácia é uma carga baixa para uma base de dados relacional como PostgreSQL ou MySQL, mesmo com vários clientes no mesmo sistema. Não é preciso uma arquitetura complexa. Basta indexar bem as tabelas de vendas, itens e lotes, e fazer cópias de segurança diárias. O que pode crescer mais depressa são os registos de auditoria, por isso convém definir desde já uma política de retenção.
+
+Quanto ao setor estar sempre em alta, é uma leitura plausível, mas não tenho dados verificados sobre o mercado farmacêutico da Guiné-Bissau. Para o plano de negócio ou para apresentar o produto a investidores, seria útil obter números concretos, como o número de farmácias ativas em Bissau e o volume de vendas. Posso ajudar a procurar essas fontes ou a montar uma estimativa com base nas farmácias que já conhece.
+
+--------------------
+
+Pedido do utilizador 12 de 18 - 08/12/2026, 21:28:10:
+so adicionar MObil MOney (Teletaku ) um dos bancos digitais de bissau;
+é alta considere milhao de produto em um farmacia por ano
+
+Claude Haiku 5.5:
+<!--  -->
+Entendido. O **Teletaku** passa a ser tratado como um meio de pagamento digital de banca móvel, ao lado do Orange Money e do PSI da CEDEAO. Mantém o mesmo tratamento: referência obrigatória e confirmação manual pelo comprovativo.
+
+## Dimensionamento com um milhão de unidades por ano
+
+| Métrica | Por farmácia (estimativa) | Com 3 farmácias |
+|---|---|---|
+| Unidades vendidas por ano | 1.000.000 | 3.000.000 |
+| Média diária | cerca de 2.740 unidades | cerca de 8.200 unidades |
+| Média por hora (10 horas de funcionamento) | cerca de 274 unidades | cerca de 820 unidades |
+| Linhas de venda por ano (2 a 3 produtos por venda) | cerca de 350.000 a 500.000 | cerca de 1.000.000 a 1.500.000 |
+| Armazenamento anual estimado (linhas de venda e movimentos de stock) | poucas centenas de MB | alguns GB |
+
+Este volume já justifica algumas decisões técnicas:
+
+- **Particionar** as tabelas de vendas e movimentos de stock por mês, para que as consultas de relatórios não percorram todo o histórico.
+- **Indexar** por tenant, data, produto e lote. As pesquisas mais frequentes serão por produto e por validade.
+- **Manter tabelas agregadas** para relatórios diários e mensais, em vez de calcular totais sobre milhões de linhas em cada consulta.
+- **Tratar a sincronização offline em lotes**, porque o POS pode acumular centenas de vendas antes de ligar à internet, e o servidor deve aceitar esses envios sem duplicar registos (usando um identificador único por venda gerado no terminal).
+- **Política de retenção** para os logs de auditoria, que crescem tanto ou mais do que as vendas.
+
+Com este volume, PostgreSQL com partições e índices adequados chega largamente. Só valeria considerar réplicas de leitura ou separação de relatórios quando houver muitas farmácias ativas em simultâneo.
+
+--------------------
+
+Pedido do utilizador 13 de 18 - 08/12/2026, 21:30:48:
+o banco de dados sera no meu computador de 10tb e 24 de ram
+ou posso instalar na maquina do dono da farmacia e usar como banco local e sincronixzar no meu?
+instalar sistema automaico de backup automatico apagando  e deixando so as 3 ultimas versoes
+
+Claude Haiku 5.5:
+<!--  -->
+A opção mais segura é **não depender apenas do seu computador**. Um servidor de 10 TB e 24 GB de RAM tem capacidade mais que suficiente para o volume previsto, mas, sozinho, tem riscos que pesam muito num produto vendido a várias farmácias.
+
+## Comparação das opções
+
+| Opção | Vantagens | Riscos |
+|---|---|---|
+| Base central no seu computador | Controlo total, custo inicial zero | Falhas de energia e de internet em Bissau param todas as farmácias. Ponto único de falha. Dados de todos os clientes no mesmo equipamento de casa ou escritório. |
+| Base local na farmácia, sincronizada com a sua | POS funciona sempre, mesmo sem internet. Cada farmácia tem os dados à mão. | Cada farmácia precisa de um computador com manutenção, energia estável e cópias de segurança. Atualizações mais difíceis de gerir. |
+| Base central num servidor alugado (VPS ou cloud) | Disponibilidade 24 horas, energia e rede do fornecedor, backups mais fáceis | Custo mensal e dependência de um fornecedor. Convém escolher um centro de dados fora da Guiné-Bissau, com boa latência. |
+
+A solução que recomendo é **híbrida**: cada farmácia mantém uma cópia local da base de dados para o POS, e a sincronização envia os dados para um servidor central. Assim, a farmácia nunca para por falta de internet. Para começar, o seu computador pode funcionar como servidor central, desde que esteja ligado a um UPS (fonte de energia de emergência), que a rede esteja protegida e que não fique exposto diretamente à internet. Quando houver mais farmácias, migre para um servidor alugado.
+
+Na prática, com as farmácias pequenas que tem, a instalação local exige um computador com cerca de 8 GB de RAM e SSD, e o software de sincronização tem de tratar conflitos de forma explícita (por exemplo, usando identificadores únicos gerados no terminal e a regra "a venda já registada não é duplicada").
+
+## Backup automático com retenção de 3 versões
+
+Pode configurar um backup diário automático com a ferramenta **restic**, que cifra os dados e aplica a retenção de forma automática. Um exemplo de política:
+
+- Backup diário da base de dados, às horas de menor movimento, com cifragem AES-256.
+- Após cada backup, aplicar `restic forget --keep-last 3 --prune`, que apaga as versões mais antigas e deixa apenas as três mais recentes.
+- Copiar os backups para um segundo local, por exemplo um disco externo ou um armazenamento na cloud, para cumprir a regra 3-2-1 (três cópias, em dois suportes, uma fora do local).
+
+Atenção a um ponto: manter só três versões significa que, se um erro de dados for descoberto dez dias depois, já não haverá cópia anterior ao problema. Por isso, sugiro guardar também uma cópia semanal durante algumas semanas, ou uma cópia mensal, antes de a apagar. Além disso, convém testar a restauração uma vez por mês, porque um backup que nunca foi restaurado não prova que funciona.
+
+Pode dizer-me como é a energia e a internet nas farmácias-piloto? Com isso, consigo recomendar se a base local deve ser a principal ou apenas uma cópia de trabalho.
+
+--------------------
+
+Pedido do utilizador 14 de 18 - 08/12/2026, 21:33:40:
+na criação vou usar o db local assim que conseguir primeiro cliente vou mudar para firibasse ou cloudflare ou supabase, ou qualquer um na nuvem
+
+Claude Haiku 5.5:
+<!--  -->
+Faz sentido começar com a base local e migrar depois, desde que a escolha inicial não o obrigue a reescrever o sistema. Para isso, o ponto mais importante é **usar PostgreSQL também no local**. Assim, a migração para a nuvem é quase só uma mudança de endereço.
+
+## Comparação das opções na nuvem
+
+| Opção | Base de dados | Adequação ao projeto | Riscos |
+|---|---|---|---|
+| Supabase | PostgreSQL gerido | Muito boa. Mantém SQL relacional, partições, índices e transações, e permite migrar sem mudar o modelo de dados. | Dependência de um fornecedor. Convém confirmar onde os dados ficam alojados e se a cifragem é adequada. |
+| Cloudflare D1 | SQLite na edge | Limitada para este caso. Tem restrições de tamanho e de concorrência, e o modelo é diferente do PostgreSQL local. | Exige adaptar o código, e os limites podem aparecer com milhões de linhas. |
+| Firebase (Firestore) | NoSQL orientado a documentos | Menos adequada. Stock, lotes, vendas e relatórios são relacionais, e as consultas agregadas ficam caras ou complexas. | Mudar de modelo a meio do projeto é o pior cenário. |
+| Servidor próprio ou VPS com PostgreSQL | PostgreSQL | Boa. Controlo total e custos previsíveis. | Exige administração, atualizações e backups. |
+
+Como os seus dados são relacionais e o volume é alto (um milhão de unidades por farmácia por ano), a recomendação é **Supabase ou um VPS com PostgreSQL**. Firebase tem bom suporte offline, mas o problema é o modelo de dados, não a sincronização.
+
+## O que fazer já na fase local
+
+- Usar **PostgreSQL** em todo o lado, inclusive no computador de desenvolvimento, com o mesmo número de versão que o fornecedor escolhido.
+- Evitar funcionalidades exclusivas de uma plataforma. Se usar funções de autenticação ou armazenamento de ficheiros, isolá-las numa camada própria, para poder trocá-las.
+- Configurar o **tenant_id** desde o primeiro dia, em todas as tabelas. É a parte mais difícil de adicionar depois.
+- Escrever as migrações de esquema com uma ferramenta (por exemplo Prisma, Knex ou Flyway), para que a base nova seja criada do mesmo modo.
+- Testar a migração com uma cópia dos dados antes de entrar em produção com um cliente real.
+
+Antes de escolher o fornecedor definitivo, confirme os preços e os limites atuais, porque mudam com frequência. Também convém verificar se a localização dos servidores é compatível com as exigências de confidencialidade que assumiu com os clientes.
+
+--------------------
+
+Pedido do utilizador 15 de 18 - 08/12/2026, 21:35:26:
+um vps com posgresql nao sai mais carro que um supabasse ou docker?
+
+Claude Haiku 5.5:
+<!--  -->
+Depende do que conta como custo. Em valor mensal de hospedagem, um **VPS costuma ser mais barato** do que o Supabase. Mas o VPS transfere para si o trabalho de administração (atualizações, backups, segurança e monitorização), e isso tem um custo real.
+
+## Comparação aproximada
+
+| Opção | Custo mensal típico | O que inclui | Quem cuida da manutenção |
+|---|---|---|---|
+| VPS com PostgreSQL (ex.: Hetzner ou DigitalOcean) | cerca de 5 a 15 USD/€ | Servidor e instalação feita por si | Você: sistema, backups, segurança e atualizações |
+| Supabase | gratuito para testes, cerca de 25 USD no plano Pro | PostgreSQL gerido, backups, painel e autenticação | O fornecedor, em grande parte |
+| Docker | não é uma opção de hospedagem | Ferramenta para empacotar a aplicação e a base de dados | Depende de onde o executa. Normalmente corre num VPS ou no seu computador |
+
+Docker não compete com as outras duas. É uma forma de empacotar o PostgreSQL e a aplicação, e pode correr num VPS. Na prática, a combinação mais comum é **VPS + Docker**.
+
+## Como decidir
+
+- Se o orçamento é muito apertado nos primeiros meses e tem alguma experiência de administração de servidores, o **VPS** é a escolha mais económica.
+- Se não quer gastar tempo com servidores e prefere um serviço com backups automáticos, o **Supabase** compensa, sobretudo quando já há clientes a pagar.
+- Com o volume que descreveu, um VPS pequeno pode não chegar. Para um milhão de vendas por farmácia por ano, convém começar com pelo menos 2 vCPU e 4 GB de RAM.
+
+Os preços mudam com frequência e podem variar conforme a moeda e o país de faturação, por isso confirme-os nos sites dos fornecedores. Também vale verificar se consegue pagar em moeda internacional a partir da Guiné-Bissau, porque é um ponto que costuma causar problemas na prática.
+
+--------------------
+
+Pedido do utilizador 16 de 18 - 08/12/2026, 21:37:27:
+supabase melhor opção
+
+Claude Haiku 5.5:
+<!--  -->
+Supabase é uma boa escolha para o seu caso, porque usa PostgreSQL, que já adotou em desenvolvimento. Assim, o modelo de dados, as partições e os índices seguem para a nuvem sem reescrita.
+
+Antes de avançar, há três pontos a ter em conta:
+
+- **Isolamento entre farmácias:** use **Row Level Security (RLS)** do PostgreSQL com o `tenant_id`. Assim, a proteção fica na base de dados e não depende apenas do código da aplicação.
+- **Backups:** os backups automáticos do Supabase têm retenção limitada no plano Pro. Mantenha também a política de backups que definiu (restic, com 3 versões), guardada fora do Supabase, para não depender de um único fornecedor.
+- **Região:** escolha a região mais próxima dos utilizadores, tendo em conta a latência a partir da Guiné-Bissau. Confirme no painel do Supabase quais regiões estão disponíveis, porque a oferta muda.
+
+Quando começar, posso ajudá-lo a montar o esquema inicial com RLS, a configurar a ligação local com a mesma versão de PostgreSQL e a preparar o script de migração para o Supabase.
+
+--------------------
+
+Pedido do utilizador 17 de 18 - 08/12/2026, 21:38:54:
+agora vou querer uma documentação completa de tudo e todas as boas praticas para evitar ataque cibernetico  
+
+Claude Haiku 5.5:
+<!--  -->
+Segue uma documentação de segurança para o sistema, organizada por áreas. Cada área inclui as práticas recomendadas e as decisões já tomadas no projeto. Pode usá-la como base para o documento formal.
+
+## 1. Objetivos e âmbito de segurança
+
+O objetivo é proteger a **confidencialidade** dos dados de vendas e dos clientes, a **integridade** do stock e das faturas, e a **disponibilidade** do POS. O sistema não guarda receitas médicas, o que reduz a superfície de risco, mas os dados de clientes, faturas e pagamentos continuam a ser sensíveis.
+
+Âmbito: aplicação web e POS offline, base de dados PostgreSQL no Supabase, backups, computadores das farmácias e acessos da equipa de suporte.
+
+---
+
+## 2. Arquitetura e isolamento entre farmácias
+
+Em sistemas multi-tenant, o principal risco é uma farmácia ver os dados de outra.
+
+- **Row Level Security (RLS)** ativada em todas as tabelas, com políticas que filtram sempre pelo `tenant_id`.
+- Nenhuma consulta deve depender apenas de o código filtrar o tenant. A proteção deve estar também na base de dados.
+- Testes automáticos que tentam aceder a dados de outro tenant e falham se o conseguirem.
+- Chaves de acesso ao Supabase: a **service role key nunca** vai para o frontend nem para o POS. Só o backend a usa, com permissões mínimas.
+
+---
+
+## 3. Autenticação e contas
+
+- Hash de palavras-passe com **Argon2** (ou bcrypt, se Argon2 não estiver disponível na stack).
+- **Autenticação de dois fatores (2FA)** obrigatória para o Pharmacy Admin e recomendada para os restantes perfis.
+- Política de palavras-passe: mínimo de 12 caracteres, verificação contra listas de palavras-passe comprometidas, e bloqueio temporário após várias tentativas falhadas.
+- Sessões com tempo de expiração curto e renovação segura. Terminar sessão em todos os dispositivos quando uma conta é desativada.
+- **Perfis com privilégios mínimos**: o Técnico não deve poder anular vendas nem alterar preços. A anulação exige motivo e registo.
+
+---
+
+## 4. Autorização e controlo de acesso
+
+| Perfil | Acesso típico | Restrições principais |
+|---|---|---|
+| Pharmacy Admin | Configuração, utilizadores, relatórios completos | Ações sensíveis com 2FA |
+| Manager | Stock, compras, relatórios, fecho de caixa | Não gere utilizadores do sistema |
+| Pharmacist | Vendas, stock, consulta de clientes | Não altera configurações fiscais |
+| Pharmacy Technician | Vendas e consulta de stock | Não anula vendas nem altera preços |
+| Internal Support Operator | Diagnóstico com acesso mínimo | Acesso temporário, com aprovação e registo |
+
+O acesso do operador de suporte deve ser **temporário, autorizado pela farmácia e totalmente registado**.
+
+---
+
+## 5. Proteção dos dados
+
+- **HTTPS obrigatório** em todos os endereços, com HSTS ativo.
+- Cifragem dos dados em trânsito (TLS) e em repouso (a cifragem do Supabase cobre o armazenamento; confirme-a na documentação).
+- Dados mínimos de clientes: nome, contacto e data de nascimento opcional. Não recolher mais do que o necessário.
+- Uploads de logótipos e fotos: validação do tipo real do ficheiro (não só a extensão), limite de 2 MB, **remoção de metadados EXIF** e redimensionamento automático.
+- Os ficheiros enviados devem ficar em armazenamento separado, sem execução de código, e com nomes gerados pelo sistema.
+
+---
+
+## 6. Proteção contra ataques comuns
+
+- **Injeção SQL:** usar sempre consultas parametrizadas ou o ORM. Nunca concatenar valores do utilizador em SQL.
+- **XSS:** escapar a saída, usar uma política de segurança de conteúdo (CSP) e evitar `innerHTML` com dados externos.
+- **CSRF:** tokens anti-CSRF em formulários e cookies com `SameSite` e `Secure`.
+- **Ataques de força bruta:** limitação de pedidos (rate limiting) no login, na recuperação de conta e nas APIs.
+- **Enumeração de utilizadores:** mensagens de erro genéricas no login.
+- **Cabeçalhos de segurança:** CSP, X-Content-Type-Options, X-Frame-Options e Referrer-Policy.
+- **Dependências:** atualizações regulares, auditoria automática (por exemplo `npm audit` ou equivalente) e remoção de pacotes sem manutenção.
+
+---
+
+## 7. Segredos e configuração
+
+- Chaves, palavras-passe e tokens fora do código, em variáveis de ambiente ou num gestor de segredos.
+- Nunca subir ficheiros `.env` para repositórios. Usar `.gitignore` e a verificação de segredos antes de cada envio para o repositório.
+- Rodar (trocar) as chaves periodicamente e sempre que houver suspeita de exposição.
+- Ambientes separados: desenvolvimento, testes e produção, com dados reais apenas em produção.
+
+---
+
+## 8. Registos, auditoria e monitorização
+
+- **Registos de auditoria imutáveis** para vendas, anulações, alterações de preços, de stock, de utilizadores e de configurações fiscais.
+- Os registos devem guardar quem, quando, o que mudou e o motivo, sem guardar dados sensíveis desnecessários.
+- Alertas para: vários logins falhados, acessos fora do horário habitual, anulações em série, exportações grandes de dados e alterações de permissões.
+- Revisão periódica dos registos pelo Pharmacy Admin ou pelo Manager.
+
+---
+
+## 9. Dados de pagamento
+
+- O sistema não guarda números completos de cartões nem dados sensíveis de cartões.
+- Para cartão, guardar apenas o código de aprovação e o tipo de cartão.
+- Para Orange Money, Teletaku e PSI da CEDEAO, guardar a referência da transação, sem credenciais de acesso às contas.
+- Ao fazer o fecho de caixa, o registo deve ser imutável e ter a assinatura do utilizador que o fez.
+
+---
+
+## 10. Modo offline e sincronização
+
+- Dados locais no POS cifrados, com a chave protegida pelo sistema operativo.
+- Cada operação com um identificador único gerado pelo terminal, para evitar duplicação.
+- Verificação de integridade nos pacotes de sincronização, para que dados alterados não entrem sem controlo.
+- Em caso de conflito, a decisão deve ser registada e revista, nunca descartada em silêncio.
+- Bloqueio do acesso local após um período sem sincronização, se a política da farmácia o exigir.
+
+---
+
+## 11. Backups e recuperação
+
+- Backups automáticos diários.
+- **Cifragem dos backups** antes de saírem do servidor.
+- Política de retenção de 3 versões (por exemplo com restic: `forget --keep-last 3 --prune`).
+- **Cópia fora do Supabase**, guardada num segundo local, para não depender de um único fornecedor.
+- **Testes de restauro regulares**. Um backup só é útil se conseguir ser restaurado.
+- Plano de recuperação com tempo máximo de reposição definido.
+
+---
+
+## 12. Segurança física e dos equipamentos
+
+- Computadores das farmácias com bloqueio automático de ecrã e disco cifrado.
+- Contas de utilizador do sistema operativo separadas, sem privilégios de administrador para o POS.
+- Atualizações de segurança do sistema operativo e do navegador.
+- Antivírus ou proteção equivalente, e restrição de dispositivos USB não autorizados.
+- Terminal de cartão separado, sem ligação ao computador de gestão.
+
+---
+
+## 13. Pessoas e processos
+
+- Formação básica em segurança para toda a equipa: phishing, partilha de palavras-passe e cuidados com mensagens falsas de "suporte".
+- Nenhuma partilha de contas entre pessoas. Cada utilizador tem a sua conta.
+- Processo de desativação imediata de contas quando alguém sai da farmácia.
+- O suporte nunca pede palavras-passe ou códigos de 2FA.
+
+---
+
+## 14. Resposta a incidentes
+
+Em caso de suspeita de ataque ou fuga de dados, seguir estes passos por ordem:
+
+1. **Conter:** bloquear as contas afetadas, revogar sessões e chaves comprometidas.
+2. **Avaliar:** identificar que dados foram afetados e desde quando.
+3. **Preservar:** guardar os registos de auditoria antes de qualquer alteração.
+4. **Notificar:** informar as farmácias afetadas e, se aplicável, as autoridades competentes.
+5. **Recuperar:** restaurar a partir de backup limpo e reforçar a proteção.
+6. **Rever:** documentar a causa e as ações tomadas, para evitar a repetição.
+
+Defina previamente quem é o responsável por cada passo e os contactos de emergência.
+
+---
+
+## 15. Conformidade e aspetos legais
+
+Em Guiné-Bissau, a proteção de dados pessoais assenta na Lei de Base das TIC (Lei n.º 5/2010) e nas garantias constitucionais de privacidade. Confirme com um advogado se há obrigações adicionais de notificação ou de contratos com as farmácias, porque a regulamentação pode mudar. Esta informação não substitui aconselhamento jurídico.
+
+---
+
+Se quiser, posso transformar esta documentação em capítulos separados (por exemplo, um documento técnico para a equipa e outro para as farmácias), ou detalhar uma secção específica, como a de RLS no Supabase ou o plano de resposta a incidentes.
+
+--------------------
+
+Pedido do utilizador 18 de 18 - 08/12/2026, 21:40:09:
+agora inclua tudo que ja falamos nesse chat para que eu possa ter uma documentalção para iniciar o projeto
+
+Claude Haiku 5.5:
+<!--  -->
+Segue a documentação consolidada do projeto, com todas as decisões tomadas nesta conversa. Pode servir como ponto de partida para a equipa e para o desenvolvimento.
+
+## 1. Visão geral do projeto
+
+Sistema de gestão para farmácias, em modelo SaaS multi-tenant, desenvolvido para o mercado da Guiné-Bissau. Cada farmácia tem o seu espaço isolado de dados, mas todas partilham a mesma aplicação e a mesma infraestrutura.
+
+**Objetivos:**
+- Gerir vendas, stock e clientes de forma simples e segura.
+- Funcionar mesmo com ligação à internet instável.
+- Ser vendido a várias farmácias, com personalização por cliente.
+
+**Metas iniciais:** pelo menos 3 farmácias no primeiro ano e cerca de 1 milhão de produtos vendidos por farmácia por ano.
+
+---
+
+## 2. Princípios de privacidade
+
+- O sistema **não guarda receitas médicas nem dados clínicos**.
+- Dados recolhidos: registos de vendas e dados mínimos de cliente (nome, contacto e data de nascimento opcional).
+- Compromisso de segurança e de não exposição dos dados das farmácias e dos seus clientes.
+
+---
+
+## 3. Arquitetura técnica
+
+### Decisões principais
+
+| Área | Decisão |
+|---|---|
+| Modelo | Multi-tenant, com aplicação e base de dados partilhadas e isolamento por `tenant_id` |
+| Base de dados | PostgreSQL |
+| Desenvolvimento | PostgreSQL local, com a mesma versão que a nuvem |
+| Produção | Supabase (PostgreSQL gerido) |
+| Isolamento | Row Level Security (RLS) em todas as tabelas |
+| Particionamento | Por mês, nas tabelas de vendas e de movimentos de stock |
+| Relatórios | Tabelas agregadas para totais diários e mensais |
+| Índices | Por tenant, data, produto e lote |
+| Modo offline | Prioritário no POS, com sincronização quando houver internet |
+| Sincronização | Lotes com identificadores únicos gerados no terminal, para evitar duplicações |
+
+### Evolução prevista
+A fase inicial corre em computador local, com a base de dados em PostgreSQL. Ao conquistar o primeiro cliente, a base de dados passa para o Supabase. A escolha do PostgreSQL desde o início evita reescrever o modelo de dados.
+
+### Infraestrutura atual
+Computador de desenvolvimento com 10 TB de armazenamento e 24 GB de RAM, suficiente para a fase de desenvolvimento e testes.
+
+---
+
+## 4. Módulos funcionais
+
+- **Stock e inventário:** controlo por lote e validade, alertas de stock baixo e de produtos a expirar.
+- **POS (ponto de venda):** pagamentos múltiplos numa mesma venda, emissão de recibos fiscais e funcionamento offline.
+- **Clientes:** cadastro mínimo, com nome, contacto e data de nascimento opcional.
+- **Fornecedores e compras:** registo de fornecedores e de entradas de stock.
+- **Relatórios:** exportação em Excel e PDF, com vendas, stock e fechos de caixa.
+- **Fecho de caixa diário:** totais por método de pagamento, comparando o valor do sistema com o valor real contado.
+
+---
+
+## 5. Perfis de utilizador
+
+| Perfil | Responsabilidades principais |
+|---|---|
+| Pharmacy Admin | Configuração da farmácia, gestão de utilizadores, acesso total, 2FA obrigatório |
+| Manager | Stock, compras, relatórios e fechos de caixa |
+| Pharmacist | Vendas, consulta de stock e clientes |
+| Pharmacy Technician | Vendas e consulta de stock, sem anulações nem alterações de preços |
+| Internal Support Operator | Suporte técnico com acesso temporário, autorizado pela farmácia e totalmente registado |
+
+---
+
+## 6. Personalização por farmácia
+
+Cada farmácia pode configurar:
+- Logótipo e fotos.
+- Nome comercial.
+- NIF.
+- Rodapé da fatura.
+
+**Regras para uploads:** formatos PNG, JPG ou SVG, tamanho máximo de 2 MB, remoção de metadados EXIF, redimensionamento automático e controlo de versões. As faturas antigas mantêm a versão do logótipo e do rodapé que tinham na data de emissão.
+
+---
+
+## 7. Faturação e fiscalidade
+
+- O sistema emite faturas com NIF, numeração sequencial, data, itens, totais e identificação do cliente.
+- **Não calcula nem entrega impostos ao Estado.** Os impostos e as taxas governamentais são da responsabilidade do proprietário da farmácia.
+- **Pendente:** confirmar os requisitos formais de faturação e eventual certificação junto da DGCI ou de um contabilista local.
+
+---
+
+## 8. Pagamentos
+
+Registo manual, sem integração por API:
+
+| Método | Dados a registar |
+|---|---|
+| Dinheiro | Valor recebido e troco |
+| Orange Money | Referência obrigatória da transação |
+| Teletaku | Referência da transação (formato a confirmar) |
+| PSI da CEDEAO | Referência obrigatória da transação |
+| Cartão (máquina física) | Código de aprovação e tipo de cartão |
+
+Funcionalidades: pagamentos mistos numa venda, fecho de caixa por método e registo obrigatório de motivo e de log para anulações.
+
+---
+
+## 9. Segurança
+
+Resumo das medidas principais (detalhadas na documentação de segurança):
+- HTTPS obrigatório e hash de palavras-passe com Argon2 ou bcrypt.
+- 2FA para administradores.
+- Registos de auditoria imutáveis.
+- RLS para isolamento entre farmácias.
+- Proteção contra injeção SQL, XSS, CSRF e força bruta.
+- Segredos fora do código e chaves de serviço apenas no backend.
+- Dados de cartões nunca guardados em forma completa.
+
+---
+
+## 10. Backups e recuperação
+
+- Backup automático diário.
+- Cifragem dos backups.
+- Retenção das 3 versões mais recentes, com restic (`forget --keep-last 3 --prune`).
+- Cópia num segundo local, fora do Supabase.
+- Testes de restauro periódicos.
+
+---
+
+## 11. Idiomas
+
+- **Português:** idioma principal.
+- **Inglês e francês:** opcionais.
+- **Crioulo da Guiné-Bissau:** fora do âmbito inicial.
+
+---
+
+## 12. Suporte
+
+- Assegurado pela equipa do projeto, sem horário fixo.
+- Atendimento por contacto e marcação de visitas ou de sessões remotas.
+- Acesso remoto apenas com autorização da farmácia, registado e temporário.
+
+---
+
+## 13. Enquadramento legal
+
+Em Guiné-Bissau, não existe ainda uma lei geral de proteção de dados com entidade reguladora. Aplicam-se a Lei de Base das TIC (Lei n.º 5/2010) e as garantias constitucionais de privacidade. A Lei n.º 9/2018 é referida por algumas fontes como sem aplicação prática. Confirme com um advogado local, porque a situação pode mudar.
+
+---
+
+## 14. Questões em aberto
+
+1. Requisitos formais de faturação e certificação junto da DGCI ou de um contabilista.
+2. Formato exato dos recibos e extratos do Teletaku e da PSI da CEDEAO, para definir os campos de conciliação.
+3. Disponibilidade de energia e de internet nas farmácias-piloto, para dimensionar a base de dados local.
+4. Região do Supabase mais adequada à latência a partir da Guiné-Bissau.
+5. Forma de pagamento internacional para os serviços na nuvem, a partir da Guiné-Bissau.
+
+---
+
+## 15. Próximos passos sugeridos
+
+1. Criar o esquema inicial em PostgreSQL com `tenant_id` e RLS.
+2. Definir as tabelas de vendas, stock, lotes, clientes e pagamentos, com particionamento mensal.
+3. Desenvolver o POS com modo offline e identificadores únicos de sincronização.
+4. Implementar autenticação com 2FA e os perfis de utilizador.
+5. Configurar backups com restic e testar o restauro.
+6. Preparar a migração para o Supabase antes de entrar com o primeiro cliente.
+
+Se quiser, posso começar pelo passo 1 e escrever o esquema inicial da base de dados.

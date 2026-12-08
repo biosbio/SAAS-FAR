@@ -1,0 +1,43 @@
+# Dependências
+node_modules/
+.pnpm-store/
+
+# Build
+.next/
+out/
+dist/
+build/
+.turbo/
+
+# Ambiente e segredos
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+service-account*.json
+!service-account.example.json
+
+# Base de dados local
+.data/
+*.dump
+*.sql.gz
+backups/
+
+# Logs e temporários
+*.log
+npm-debug.log*
+pnpm-debug.log*
+coverage/
+.tmp/
+
+# Sistema operativo e editores
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json

@@ -1,0 +1,27 @@
+name: saasfar
+
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: saasfar-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: saasfar
+      POSTGRES_USER: saasfar
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-saasfar_dev}
+      POSTGRES_INITDB_ARGS: "--data-checksums"
+      TZ: Africa/Bissau
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - saasfar_pgdata:/var/lib/postgresql/data
+      - ./db:/db:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U saasfar -d saasfar"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+
+volumes:
+  saasfar_pgdata:
