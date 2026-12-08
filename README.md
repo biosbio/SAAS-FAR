@@ -111,3 +111,5 @@ Ligação: `postgresql://saasfar:saasfar_dev@localhost:5433/saasfar`
   venda não apagável e total imutável, anulação sem motivo bloqueada, pagamento
   digital sem referência bloqueado, stock coerente (48/79) e numeração
   sequencial. **9/9 passaram.**
+- **Commit inicial** `0430ca3` — Fase 1 fechada (19 ficheiros, ~3 900 linhas).
+  Repositório limpo, sem segredos (`.env` ignorado).
