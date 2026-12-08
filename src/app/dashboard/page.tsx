@@ -1,7 +1,11 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { getDashboardData } from '@/lib/dashboard';
+import {
+  getCashierSummary,
+  getDashboardData,
+} from '@/lib/dashboard';
 import { formatDateTime, formatNumber, formatXof } from '@/lib/format';
+import { can } from '@/lib/rbac';
 import { getSession } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
@@ -31,6 +35,126 @@ export default async function DashboardPage() {
             .
           </p>
         </div>
+      </div>
+    );
+  }
+
+  const role = session.user.role;
+  const canSell = can(role, 'sales.create');
+  const canManageStock = can(role, 'stock.manage');
+  const canViewReports = can(role, 'reports.view');
+  const canCloseCash = can(role, 'cash.close');
+
+  // Vendedor: ecrã do turno. Só vende e fecha a caixa.
+  if (canSell && !canViewReports && !canManageStock) {
+    const summary = await getCashierSummary(
+      session.user.tenantId,
+      session.user.id,
+    );
+
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">
+            Olá, {session.user.fullName.split(' ')[0]}
+          </h1>
+          <p className="mt-1 text-sm text-slate-500">
+            O seu turno em {session.user.tenantName ?? 'a farmácia'}.
+          </p>
+        </div>
+
+        <section className="grid gap-3 sm:grid-cols-3">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+              As minhas vendas hoje
+            </p>
+            <p className="mt-2 text-2xl font-semibold tabular-nums">
+              {formatXof(summary.vendasHoje)}
+            </p>
+            <p className="mt-1 text-xs text-slate-400">
+              {formatNumber(summary.nVendasHoje)} transação(ões)
+            </p>
+          </div>
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+              Caixa
+            </p>
+            <p className="mt-2 text-2xl font-semibold">
+              {summary.caixaAberta ? 'Aberta' : 'Fechada'}
+            </p>
+            <p className="mt-1 text-xs text-slate-400">
+              {summary.caixaDesde
+                ? `desde ${formatDateTime(summary.caixaDesde)}`
+                : 'abra a caixa para começar'}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+              Acesso
+            </p>
+            <p className="mt-2 text-2xl font-semibold">Vendedor</p>
+            <p className="mt-1 text-xs text-slate-400">
+              vendas e fecho de caixa
+            </p>
+          </div>
+        </section>
+
+        <section className="grid gap-2 sm:grid-cols-2">
+          <Link
+            href="/dashboard/vendas/nova"
+            className="rounded-xl bg-brand-600 px-4 py-4 text-center text-sm font-semibold text-white transition hover:bg-brand-700"
+          >
+            Nova venda
+          </Link>
+          <Link
+            href="/dashboard/caixa"
+            className="rounded-xl border border-slate-300 bg-white px-4 py-4 text-center text-sm font-semibold text-slate-700 transition hover:bg-slate-100"
+          >
+            {summary.caixaAberta ? 'Fechar caixa' : 'Abrir caixa'}
+          </Link>
+        </section>
+
+        <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <header className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+            <h2 className="text-sm font-semibold">As minhas últimas vendas</h2>
+            <Link
+              href="/dashboard/vendas"
+              className="text-xs font-medium text-brand-700 hover:underline"
+            >
+              Ver todas
+            </Link>
+          </header>
+
+          {summary.ultimas.length === 0 ? (
+            <p className="px-4 py-8 text-center text-sm text-slate-400">
+              Ainda não registou vendas hoje.
+            </p>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {summary.ultimas.map((sale) => (
+                <li
+                  key={sale.id}
+                  className="flex items-center justify-between gap-3 px-4 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">
+                      {sale.series}/{sale.number}
+                    </p>
+                    <p className="text-xs text-slate-400">
+                      {formatDateTime(sale.created_at)}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-sm font-semibold tabular-nums">
+                      {formatXof(sale.total)}
+                    </p>
+                    <p className="text-xs text-slate-400">{sale.status}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       </div>
     );
   }
@@ -72,24 +196,30 @@ export default async function DashboardPage() {
       </div>
 
       <section className="grid gap-2 sm:grid-cols-3">
-        <Link
-          href="/dashboard/vendas/nova"
-          className="rounded-xl bg-brand-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-brand-700"
-        >
-          Nova venda
-        </Link>
-        <Link
-          href="/dashboard/stock/entrada"
-          className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-100"
-        >
-          Entrada de stock
-        </Link>
-        <Link
-          href="/dashboard/caixa"
-          className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-100"
-        >
-          Caixa do turno
-        </Link>
+        {canSell ? (
+          <Link
+            href="/dashboard/vendas/nova"
+            className="rounded-xl bg-brand-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-brand-700"
+          >
+            Nova venda
+          </Link>
+        ) : null}
+        {canManageStock ? (
+          <Link
+            href="/dashboard/stock/entrada"
+            className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-100"
+          >
+            Entrada de stock
+          </Link>
+        ) : null}
+        {canCloseCash ? (
+          <Link
+            href="/dashboard/caixa"
+            className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-100"
+          >
+            Caixa do turno
+          </Link>
+        ) : null}
       </section>
 
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

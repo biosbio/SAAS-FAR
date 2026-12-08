@@ -28,7 +28,9 @@ fornecedores, fecho de caixa, relatórios e identidade visual própria por farm�
 | Auditoria, perfil, exportações e consola de suporte | ✅ concluído |
 | POS offline (fila local + sincronização) | ✅ concluído |
 | Fatura imprimível com dados da farmácia | ✅ concluído |
-| Módulo de receitas médicas e compras formais | ⏳ próximo |
+| Compras a fornecedores (encomenda → receção) | ✅ concluído |
+| Perfis distintos: vendedor vs administrador | ✅ concluído |
+| Módulo de receitas médicas | ⏳ próximo |
 
 **Fase atual:** 2 — Operação diária completa. Próximo: receitas médicas, encomendas a fornecedores e relatórios fiscais.
 
@@ -195,6 +197,14 @@ SAAS-FAR/
   suporte com pedidos de acesso temporário registados. Exportações CSV de
   vendas, stock e caixa (com BOM para o Excel). Fatura imprimível com os dados
   da farmácia e rodapé configurável. POS com fila offline em `localStorage` e
-  sincronização automática por `local_id`. `npm run smoke:ops`: **46/46**
+  sincronização automática por `local_id`. `npm run smoke:ops`: **59/59**
   verificações (produto, stock, caixa, vendas, clientes, fornecedores,
-  configurações, auditoria, perfil, exportações, suporte e permissões).
+  configurações, auditoria, perfil, exportações, compras, suporte e permissões).
+- **Passo 11 — Vendedor e administrador.** Separação de acessos: o vendedor
+  (`technician`) só vê o painel do turno (vendas próprias, estado da caixa),
+  vende e abre/fecha a caixa; não vê stock, compras, relatórios, utilizadores,
+  configurações nem auditoria. O administrador mantém acesso total na mesma
+  interface. O farmacêutico passou a fechar caixa. Compras a fornecedores
+  (`/dashboard/compras`): encomenda numerada no servidor, linhas com lote e
+  validade, receção que dá entrada em stock e anulação. `npm run smoke:ops`:
+  **59/59** verificações.

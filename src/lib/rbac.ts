@@ -40,8 +40,13 @@ const MATRIX: Record<string, Action[]> = {
     'reports.view',
     'cash.close',
   ],
-  pharmacist: ['sales.create', 'stock.manage', 'reports.view'],
-  technician: ['sales.create'],
+  pharmacist: [
+    'sales.create',
+    'stock.manage',
+    'reports.view',
+    'cash.close',
+  ],
+  technician: ['sales.create', 'cash.close'],
   support_operator: [],
 };
 
@@ -54,7 +59,6 @@ export const MFA_REQUIRED_ACTIONS: Action[] = [
   'sales.void',
   'users.manage',
   'settings.manage',
-  'cash.close',
 ];
 
 export function requiresMfa(action: Action): boolean {

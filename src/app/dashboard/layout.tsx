@@ -10,6 +10,11 @@ const NAV = [
   { href: '/dashboard', label: 'Painel' },
   { href: '/dashboard/vendas', label: 'Vendas', action: 'sales.create' as const },
   { href: '/dashboard/stock', label: 'Stock', action: 'stock.manage' as const },
+  {
+    href: '/dashboard/compras',
+    label: 'Compras',
+    action: 'stock.manage' as const,
+  },
   { href: '/dashboard/produtos', label: 'Produtos', action: 'stock.manage' as const },
   { href: '/dashboard/clientes', label: 'Clientes', action: 'sales.create' as const },
   {

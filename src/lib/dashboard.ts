@@ -24,6 +24,70 @@ export type DashboardData = {
   }>;
 };
 
+export type CashierSummary = {
+  vendasHoje: string;
+  nVendasHoje: number;
+  ultimas: Array<{
+    id: string;
+    series: string;
+    number: string;
+    total: string;
+    status: string;
+    created_at: string;
+  }>;
+  caixaAberta: boolean;
+  caixaDesde: string | null;
+};
+
+/** Resumo do próprio turno, para quem só vende e fecha a caixa. */
+export async function getCashierSummary(
+  tenantId: string,
+  userId: string,
+): Promise<CashierSummary> {
+  return withTenant({ tenantId, userId }, async (client) => {
+    const totals = await client.query<{ total: string; n: number }>(
+      `SELECT coalesce(sum(total), 0)::text AS total, count(*)::int AS n
+         FROM sales
+        WHERE cashier_id = $1
+          AND status = 'completed'
+          AND created_at >= date_trunc('day', now())`,
+      [userId],
+    );
+
+    const ultimas = await client.query<{
+      id: string;
+      series: string;
+      number: string;
+      total: string;
+      status: string;
+      created_at: string;
+    }>(
+      `SELECT id, series, number::text, total::text, status, created_at
+         FROM sales
+        WHERE cashier_id = $1
+        ORDER BY created_at DESC
+        LIMIT 5`,
+      [userId],
+    );
+
+    const cash = await client.query<{ opened_at: string }>(
+      `SELECT opened_at
+         FROM cash_sessions
+        WHERE status = 'open'
+        ORDER BY opened_at DESC
+        LIMIT 1`,
+    );
+
+    return {
+      vendasHoje: totals.rows[0]?.total ?? '0',
+      nVendasHoje: totals.rows[0]?.n ?? 0,
+      ultimas: ultimas.rows,
+      caixaAberta: cash.rowCount !== 0,
+      caixaDesde: cash.rows[0]?.opened_at ?? null,
+    };
+  });
+}
+
 export async function getDashboardData(
   tenantId: string,
   userId: string,

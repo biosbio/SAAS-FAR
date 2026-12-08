@@ -207,7 +207,9 @@ async function main() {
       phone: '+245 955 111 111',
     }),
   });
+  const supplierBody = await supplierResponse.json();
   check('fornecedor criado', supplierResponse.status === 201);
+  const supplierId = supplierBody.supplier?.id;
 
   const supplierDuplicate = await call('/api/suppliers', {
     method: 'POST',
@@ -260,6 +262,69 @@ async function main() {
     );
   }
 
+  console.log('\n[5d] Compras');
+  const purchase = await call('/api/purchases', {
+    method: 'POST',
+    body: JSON.stringify({
+      supplierId,
+      notes: 'Encomenda de teste',
+      items: [
+        {
+          productId,
+          quantity: 5,
+          unitCost: 300,
+          batchNumber: `OC-${stamp}`,
+          expiryDate: '2029-06-30',
+        },
+      ],
+    }),
+  });
+  const purchaseBody = await purchase.json();
+  check('encomenda criada', purchase.status === 201, JSON.stringify(purchaseBody));
+  check('total da encomenda = 1500', Number(purchaseBody.order?.total) === 1500);
+  const orderId = purchaseBody.order?.id;
+
+  const purchasePage = await call(`/dashboard/compras/${orderId}`);
+  check('página da encomenda abre', purchasePage.status === 200);
+
+  const receive = await call(`/api/purchases/${orderId}/receive`, {
+    method: 'POST',
+  });
+  const receiveBody = await receive.json();
+  check('encomenda recebida', receive.status === 200, JSON.stringify(receiveBody));
+
+  const afterStock = await (
+    await call(`/api/products?q=${encodeURIComponent(sku)}`)
+  ).json();
+  check(
+    'stock sobe para 13 (10 − 2 + 5)',
+    Number(afterStock.items?.[0]?.stock) === 13,
+    JSON.stringify(afterStock.items?.[0]),
+  );
+
+  const receiveAgain = await call(`/api/purchases/${orderId}/receive`, {
+    method: 'POST',
+  });
+  check('não recebe duas vezes', receiveAgain.status === 409, `status ${receiveAgain.status}`);
+
+  const toCancel = await call('/api/purchases', {
+    method: 'POST',
+    body: JSON.stringify({
+      supplierId,
+      items: [{ productId, quantity: 1, unitCost: 100 }],
+    }),
+  });
+  const cancelId = (await toCancel.json()).order?.id;
+  const cancel = await call(`/api/purchases/${cancelId}/cancel`, {
+    method: 'POST',
+  });
+  check('encomenda anulada', cancel.status === 200, `status ${cancel.status}`);
+
+  const receiveCancelled = await call(`/api/purchases/${cancelId}/receive`, {
+    method: 'POST',
+  });
+  check('não recebe encomenda anulada', receiveCancelled.status === 409, `status ${receiveCancelled.status}`);
+
   await call('/api/auth/logout', { method: 'POST' });
   cookies.clear();
 
@@ -274,7 +339,27 @@ async function main() {
   check('técnico não cria produtos', techProduct.status === 403, `status ${techProduct.status}`);
 
   const techCash = await call('/api/cash/open', { method: 'POST' });
-  check('técnico não abre caixa', techCash.status === 403, `status ${techCash.status}`);
+  check('técnico abre caixa', techCash.status === 201, `status ${techCash.status}`);
+
+  const techClose = await call('/api/cash/close', {
+    method: 'POST',
+    body: JSON.stringify({ counted: { cash: 0 } }),
+  });
+  check('técnico fecha caixa', techClose.status === 200, `status ${techClose.status}`);
+
+  const techVoid = await call('/api/sales/00000000-0000-0000-0000-000000000000/void', {
+    method: 'POST',
+    body: JSON.stringify({ reason: 'Tentativa sem permissão' }),
+  });
+  check('técnico não anula vendas', techVoid.status !== 200, `status ${techVoid.status}`);
+
+  const techDashboard = await call('/dashboard');
+  const techHtml = (await techDashboard.text()).replace(/<!-- -->/g, '');
+  check('painel do vendedor abre', techDashboard.status === 200);
+  check('painel do vendedor mostra o turno', techHtml.includes('As minhas últimas vendas'));
+
+  const techUsersPage = await call('/dashboard/utilizadores');
+  check('vendedor não entra em utilizadores', techUsersPage.status === 307, `status ${techUsersPage.status}`);
 
   const techUsers = await call('/api/users', {
     method: 'POST',
