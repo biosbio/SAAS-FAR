@@ -3,7 +3,7 @@ import { servicePool } from './db';
 export type AuditEntry = {
   tenantId: string | null;
   actorUserId: string | null;
-  actorRole: string | null;
+  actorRole?: string | null;
   action: string;
   entity: string;
   entityId?: string | null;

@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "smoke": "node --env-file=.env.local scripts/smoke.mjs",
+    "smoke:sales": "node --env-file=.env.local scripts/smoke-sales.mjs",
     "db:apply": "powershell -NoProfile -ExecutionPolicy Bypass -File db/apply.ps1"
   },
   "dependencies": {

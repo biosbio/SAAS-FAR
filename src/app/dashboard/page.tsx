@@ -9,7 +9,27 @@ export default async function DashboardPage() {
   const session = await getSession();
 
   if (!session) redirect('/login');
-  if (!session.user.tenantId) redirect('/login');
+
+  if (!session.user.tenantId) {
+    return (
+      <div className="space-y-4">
+        <h1 className="text-xl font-semibold tracking-tight">
+          Consola de suporte
+        </h1>
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <p className="text-sm text-slate-600">
+            Esta conta é de suporte interno e não pertence a nenhuma farmácia.
+            O acesso a dados de um cliente exige uma autorização temporária
+            registada em auditoria.
+          </p>
+          <p className="mt-3 text-sm text-slate-500">
+            A consola de suporte com pedidos de acesso temporário entra na fase
+            de administração do SaaS.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   const data = await getDashboardData(session.user.tenantId, session.user.id);
 

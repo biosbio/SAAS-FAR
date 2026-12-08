@@ -36,7 +36,7 @@ export default async function DashboardLayout({
           </Link>
 
           <nav className="flex flex-1 items-center gap-1 overflow-x-auto text-sm">
-            {NAV.map((item) => (
+            {(session.user.tenantId ? NAV : NAV.slice(0, 1)).map((item) => (
               <Link
                 key={item.href}
                 href={item.href}

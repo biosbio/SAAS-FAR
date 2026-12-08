@@ -1,0 +1,219 @@
+/**
+ * Smoke test do núcleo de vendas: catálogo → venda → stock → idempotência →
+ * anulação → reposição de stock.
+ */
+import crypto from 'node:crypto';
+
+const BASE = process.env.APP_URL ?? 'http://localhost:3000';
+const cookies = new Map();
+let failures = 0;
+
+function check(name, condition, detail = '') {
+  if (condition) console.log(`  ok   ${name}`);
+  else {
+    failures += 1;
+    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ''}`);
+  }
+}
+
+function storeCookies(response) {
+  for (const line of response.headers.getSetCookie?.() ?? []) {
+    const [pair] = line.split(';');
+    const index = pair.indexOf('=');
+    if (index === -1) continue;
+    const name = pair.slice(0, index).trim();
+    const value = pair.slice(index + 1).trim();
+    if (!value) cookies.delete(name);
+    else cookies.set(name, value);
+  }
+}
+
+async function call(path, init = {}) {
+  const headers = new Headers(init.headers);
+  if (cookies.size > 0) {
+    headers.set('cookie', [...cookies].map(([k, v]) => `${k}=${v}`).join('; '));
+  }
+  if (init.body) headers.set('content-type', 'application/json');
+
+  const response = await fetch(`${BASE}${path}`, {
+    ...init,
+    headers,
+    redirect: 'manual',
+  });
+  storeCookies(response);
+  return response;
+}
+
+async function stockOf(productId) {
+  const response = await call('/api/products?q=Paracetamol&limit=5');
+  const data = await response.json();
+  const product = data.items.find((item) => item.id === productId);
+  return product ? Number(product.stock) : null;
+}
+
+async function main() {
+  console.log(`Smoke de vendas contra ${BASE}`);
+
+  console.log('\n[1] Entrar');
+  const login = await call('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'admin@demo.gw', password: 'Demo!Admin2026' }),
+  });
+  check('login do administrador', login.status === 200);
+
+  console.log('\n[2] Catálogo');
+  const productsResponse = await call('/api/products?q=Paracetamol');
+  const products = await productsResponse.json();
+  check('pesquisa devolve resultados', productsResponse.status === 200 && products.items.length > 0);
+
+  const product = products.items[0];
+  const before = Number(product.stock);
+  check('produto de teste tem stock', before >= 2, `stock ${before}`);
+
+  console.log('\n[3] Criar venda');
+  const localId = crypto.randomUUID();
+  const saleResponse = await call('/api/sales', {
+    method: 'POST',
+    body: JSON.stringify({
+      items: [{ productId: product.id, quantity: 2 }],
+      payments: [{ method: 'cash', amount: 700 }],
+      localId,
+    }),
+  });
+  const saleBody = await saleResponse.json();
+  check('venda criada (201)', saleResponse.status === 201, JSON.stringify(saleBody));
+  check('número atribuído', typeof saleBody.sale?.number === 'string');
+  check('total 700 XOF', Number(saleBody.sale?.total) === 700, saleBody.sale?.total);
+
+  const afterSale = await stockOf(product.id);
+  check('stock desceu 2 unidades', afterSale === before - 2, `${before} → ${afterSale}`);
+
+  console.log('\n[4] Idempotência');
+  const retry = await call('/api/sales', {
+    method: 'POST',
+    body: JSON.stringify({
+      items: [{ productId: product.id, quantity: 2 }],
+      payments: [{ method: 'cash', amount: 700 }],
+      localId,
+    }),
+  });
+  const retryBody = await retry.json();
+  check('repetição devolve a mesma venda', retryBody.sale?.id === saleBody.sale.id);
+
+  const afterRetry = await stockOf(product.id);
+  check('repetição não mexe no stock', afterRetry === afterSale, `${afterSale} → ${afterRetry}`);
+
+  console.log('\n[5] Recibo');
+  const receipt = await call(`/dashboard/vendas/${saleBody.sale.id}`);
+  const receiptHtml = (await receipt.text()).replace(/<!-- -->/g, '');
+  check('recibo abre', receipt.status === 200);
+  check('recibo mostra o número', receiptHtml.includes(`${saleBody.sale.series}/${saleBody.sale.number}`));
+
+  console.log('\n[6] Pagamentos inválidos');
+  const badTotal = await call('/api/sales', {
+    method: 'POST',
+    body: JSON.stringify({
+      items: [{ productId: product.id, quantity: 1 }],
+      payments: [{ method: 'cash', amount: 1 }],
+    }),
+  });
+  check('total errado é recusado', badTotal.status === 400, `status ${badTotal.status}`);
+
+  const noReference = await call('/api/sales', {
+    method: 'POST',
+    body: JSON.stringify({
+      items: [{ productId: product.id, quantity: 1 }],
+      payments: [{ method: 'orange_money', amount: 350 }],
+    }),
+  });
+  check('pagamento digital sem referência é recusado', noReference.status === 400, `status ${noReference.status}`);
+
+  const tooMuch = await call('/api/sales', {
+    method: 'POST',
+    body: JSON.stringify({
+      items: [{ productId: product.id, quantity: 1000 }],
+      payments: [{ method: 'cash', amount: 350_000 }],
+    }),
+  });
+  check('stock insuficiente é recusado', tooMuch.status === 409, `status ${tooMuch.status}`);
+
+  console.log('\n[7] Anular');
+  const voidResponse = await call(`/api/sales/${saleBody.sale.id}/void`, {
+    method: 'POST',
+    body: JSON.stringify({ reason: 'Teste automático de anulação' }),
+  });
+  check('anulação aceite', voidResponse.status === 200);
+
+  const afterVoid = await stockOf(product.id);
+  check('stock reposto', afterVoid === before, `${afterSale} → ${afterVoid} (esperado ${before})`);
+
+  const voidAgain = await call(`/api/sales/${saleBody.sale.id}/void`, {
+    method: 'POST',
+    body: JSON.stringify({ reason: 'Segunda anulação de teste' }),
+  });
+  check('segunda anulação recusada', voidAgain.status === 409, `status ${voidAgain.status}`);
+
+  console.log('\n[8] Páginas');
+  for (const [path, label] of [
+    ['/dashboard/vendas', 'lista de vendas'],
+    ['/dashboard/produtos', 'produtos'],
+    ['/dashboard/stock', 'stock'],
+    ['/dashboard/relatorios', 'relatórios'],
+  ]) {
+    const response = await call(path);
+    check(`${label} abre`, response.status === 200, `status ${response.status}`);
+  }
+
+  console.log('\n[9] Permissões');
+  await call('/api/auth/logout', { method: 'POST' });
+  cookies.clear();
+
+  const techLogin = await call('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'tecnico@demo.gw', password: 'Demo!Tecnico2026' }),
+  });
+  check('login do técnico', techLogin.status === 200);
+
+  const techVoid = await call(`/api/sales/${saleBody.sale.id}/void`, {
+    method: 'POST',
+    body: JSON.stringify({ reason: 'Tentativa sem permissão' }),
+  });
+  check('técnico não pode anular', techVoid.status === 403, `status ${techVoid.status}`);
+
+  const techProducts = await call('/api/products?q=Paracetamol');
+  const techProductsBody = await techProducts.json();
+  const techCreate = await call('/api/sales', {
+    method: 'POST',
+    body: JSON.stringify({
+      items: [{ productId: product.id, quantity: 1 }],
+      payments: [{ method: 'cash', amount: 350 }],
+      localId: crypto.randomUUID(),
+    }),
+  });
+  check('técnico pode vender', techCreate.status === 201, `status ${techCreate.status}`);
+  const techSale = await techCreate.json();
+  check('catálogo visível ao técnico', techProducts.status === 200 && techProductsBody.items.length > 0);
+
+  if (techSale.sale) {
+    const techVoid2 = await call(`/api/sales/${techSale.sale.id}/void`, {
+      method: 'POST',
+      body: JSON.stringify({ reason: 'Limpeza do teste' }),
+    });
+    check('técnico continua sem poder anular', techVoid2.status === 403);
+  }
+
+  await call('/api/auth/logout', { method: 'POST' });
+
+  console.log(
+    failures === 0
+      ? '\nTodos os testes de vendas passaram.'
+      : `\n${failures} teste(s) falharam.`,
+  );
+
+  process.exit(failures === 0 ? 0 : 1);
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

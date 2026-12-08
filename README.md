@@ -22,9 +22,10 @@ fornecedores, fecho de caixa, relatórios e identidade visual própria por farm�
 | Autenticação (bcrypt, sessões, 2FA TOTP) | ✅ concluído |
 | Painel inicial com KPIs do tenant | ✅ concluído |
 | Testes unitários + smoke HTTP | ✅ concluído (19 + 21) |
-| Núcleo de vendas (POS, stock, caixa) | ⏳ próximo |
+| Núcleo de vendas (POS, catálogo, stock, relatórios) | ✅ concluído |
+| Entradas de stock, caixa e utilizadores | ⏳ próximo |
 
-**Fase atual:** 2 — Esqueleto autenticado a funcionar. Próximo: núcleo de vendas.
+**Fase atual:** 2 — Operação diária a funcionar. Próximo: entradas de stock e caixa.
 
 ---
 
@@ -54,6 +55,7 @@ Abrir <http://localhost:3000>. Conta de demonstração: `admin@demo.gw` /
 | `npm run typecheck` | Verificação de tipos |
 | `npm test` | Testes unitários (vitest) |
 | `npm run smoke` | Teste HTTP ponta a ponta (servidor ligado) |
+| `npm run smoke:sales` | Teste HTTP do fluxo de vendas e stock |
 | `npm run db:apply` | Recria a base local e corre os testes de RLS |
 
 ---
@@ -105,7 +107,7 @@ SAAS-FAR/
 │  ├─ app/
 │  │  ├─ login/           ← formulário de entrada
 │  │  ├─ mfa/             ← verificação em dois passos
-│  │  ├─ dashboard/       ← painel com KPIs do tenant
+│  │  ├─ dashboard/       ← painel, POS, produtos, stock e relatórios
 │  │  └─ api/             ← health, auth, mfa
 │  └─ lib/                ← db (RLS), sessão, bcrypt, TOTP, RBAC, auditoria
 ├─ scripts/smoke.mjs      ← teste HTTP ponta a ponta
@@ -163,3 +165,13 @@ SAAS-FAR/
 - **Nota de ambiente.** O projeto foi copiado de `E:` para `C:\PROJECT\SAAS-FAR`
   porque o SSD externo se desligou a meio de uma instalação; `E:` fica como
   cópia de segurança.
+- **Passo 8 — Núcleo de vendas.** POS em `/dashboard/vendas/nova` (pesquisa por
+  nome/SKU/código de barras, carrinho, desconto, meio de pagamento e referência
+  para pagamentos digitais). Servidor atribui a numeração (`app.next_document_number`),
+  aloca lotes por validade (FEFO), grava itens, pagamentos e movimentos de stock
+  na mesma transação. Idempotência por `local_id` em `sale_sync_keys`. Recibo em
+  `/dashboard/vendas/[id]` com anulação fundamentada (stock reposto, auditoria).
+  Lista de vendas, catálogo com filtro de stock baixo, lotes por validade e
+  relatórios (7 dias, top produtos, meios de pagamento). `npm run smoke:sales`:
+  **28/28** verificações (venda, stock, idempotência, recibo, rejeições,
+  anulação, permissões por papel).
