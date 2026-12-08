@@ -23,9 +23,10 @@ fornecedores, fecho de caixa, relatórios e identidade visual própria por farm�
 | Painel inicial com KPIs do tenant | ✅ concluído |
 | Testes unitários + smoke HTTP | ✅ concluído (19 + 21) |
 | Núcleo de vendas (POS, catálogo, stock, relatórios) | ✅ concluído |
-| Entradas de stock, caixa e utilizadores | ⏳ próximo |
+| Entradas de stock, caixa e utilizadores | ✅ concluído |
+| Clientes, fornecedores e configuração da farmácia | ⏳ próximo |
 
-**Fase atual:** 2 — Operação diária a funcionar. Próximo: entradas de stock e caixa.
+**Fase atual:** 2 — Operação diária a funcionar. Próximo: clientes, fornecedores e configuração.
 
 ---
 
@@ -56,6 +57,7 @@ Abrir <http://localhost:3000>. Conta de demonstração: `admin@demo.gw` /
 | `npm test` | Testes unitários (vitest) |
 | `npm run smoke` | Teste HTTP ponta a ponta (servidor ligado) |
 | `npm run smoke:sales` | Teste HTTP do fluxo de vendas e stock |
+| `npm run smoke:ops` | Teste HTTP de stock, caixa, utilizadores e permissões |
 | `npm run db:apply` | Recria a base local e corre os testes de RLS |
 
 ---
@@ -175,3 +177,10 @@ SAAS-FAR/
   relatórios (7 dias, top produtos, meios de pagamento). `npm run smoke:sales`:
   **28/28** verificações (venda, stock, idempotência, recibo, rejeições,
   anulação, permissões por papel).
+- **Passo 9 — Retaguarda.** Criação de produtos (SKU/código de barras únicos),
+  receção de lotes com validade e custo (entrada em `stock_movements`, stock
+  atualizado por gatilho), caixa com abertura/fecho, conferência por meio de
+  pagamento, diferença e assinatura SHA-256, e gestão de utilizadores (criar,
+  desativar, repor palavra-passe, 2FA obrigatório). `npm run smoke:ops`:
+  **23/23** verificações, incluindo permissões por papel (técnico não cria
+  produtos, não abre caixa nem cria contas).

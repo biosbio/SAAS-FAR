@@ -149,3 +149,17 @@ export async function listCategories(
     return rows;
   });
 }
+
+export type SupplierRow = { id: string; name: string };
+
+export async function listSuppliers(
+  tenantId: string,
+  userId: string,
+): Promise<SupplierRow[]> {
+  return withTenant({ tenantId, userId }, async (client) => {
+    const { rows } = await client.query<SupplierRow>(
+      'SELECT id, name FROM suppliers WHERE is_active ORDER BY name ASC',
+    );
+    return rows;
+  });
+}

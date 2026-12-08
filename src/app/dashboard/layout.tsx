@@ -11,7 +11,9 @@ const NAV = [
   { href: '/dashboard/vendas', label: 'Vendas' },
   { href: '/dashboard/stock', label: 'Stock' },
   { href: '/dashboard/produtos', label: 'Produtos' },
+  { href: '/dashboard/caixa', label: 'Caixa' },
   { href: '/dashboard/relatorios', label: 'Relatórios' },
+  { href: '/dashboard/utilizadores', label: 'Utilizadores' },
 ];
 
 export default async function DashboardLayout({
