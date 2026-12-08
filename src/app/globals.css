@@ -1,0 +1,30 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand-50: #eefbf4;
+  --color-brand-100: #d6f5e3;
+  --color-brand-200: #b0e9cb;
+  --color-brand-300: #7bd6ac;
+  --color-brand-400: #45bd8b;
+  --color-brand-500: #1fa273;
+  --color-brand-600: #0f8a60;
+  --color-brand-700: #0c6f4e;
+  --color-brand-800: #0b5740;
+  --color-brand-900: #0a4736;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  font-family:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+}
+
+::selection {
+  background-color: var(--color-brand-200);
+  color: var(--color-brand-900);
+}

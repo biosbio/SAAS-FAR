@@ -18,9 +18,43 @@ fornecedores, fecho de caixa, relatórios e identidade visual própria por farm�
 | Esquema SQL + RLS (`db/`) | ✅ concluído |
 | Validação do esquema num Postgres real | ✅ concluído |
 | Testes de isolamento e imutabilidade | ✅ concluído (9/9) |
-| Esqueleto da aplicação (Next.js + Supabase) | ⏳ pendente |
+| Esqueleto da aplicação (Next.js 16 + React 19 + Tailwind 4) | ✅ concluído |
+| Autenticação (bcrypt, sessões, 2FA TOTP) | ✅ concluído |
+| Painel inicial com KPIs do tenant | ✅ concluído |
+| Testes unitários + smoke HTTP | ✅ concluído (19 + 21) |
+| Núcleo de vendas (POS, stock, caixa) | ⏳ próximo |
 
-**Fase atual:** 1 — Fundação concluída. Próximo: esqueleto da aplicação.
+**Fase atual:** 2 — Esqueleto autenticado a funcionar. Próximo: núcleo de vendas.
+
+---
+
+## Como arrancar a aplicação
+
+```powershell
+# 1. Base de dados (uma vez)
+docker compose up -d db
+.\db\apply.ps1
+
+# 2. Segredos locais
+Copy-Item .env.example .env.local   # e preencher APP_SECRET/TOTP_ENCRYPTION_KEY
+node -e "const c=require('crypto');console.log(c.randomBytes(32).toString('base64url'), c.randomBytes(32).toString('base64'))"
+
+# 3. Dependências e servidor
+npm install
+npm run dev
+```
+
+Abrir <http://localhost:3000>. Conta de demonstração: `admin@demo.gw` /
+`Demo!Admin2026`.
+
+| Comando | Efeito |
+|---|---|
+| `npm run dev` | Servidor de desenvolvimento |
+| `npm run build` | Build de produção |
+| `npm run typecheck` | Verificação de tipos |
+| `npm test` | Testes unitários (vitest) |
+| `npm run smoke` | Teste HTTP ponta a ponta (servidor ligado) |
+| `npm run db:apply` | Recria a base local e corre os testes de RLS |
 
 ---
 
@@ -40,7 +74,7 @@ fornecedores, fecho de caixa, relatórios e identidade visual própria por farm�
 | Receitas médicas | **Não são guardadas** (só referência em papel, opcional) |
 | Idiomas | Português (principal), Inglês e Francês |
 | Backups | Diários, cifrados, retenção das 3 últimas versões (restic) + cópia externa |
-| Stack da app | Next.js + TypeScript + Tailwind + Supabase (a implementar) |
+| Stack da app | Next.js 16 (App Router) + TypeScript + Tailwind 4 + Postgres (`pg`) |
 
 ---
 
@@ -58,32 +92,25 @@ SAAS-FAR/
 │  ├─ 04-seguranca.md
 │  ├─ 05-operacoes-e-backups.md
 │  └─ 06-roadmap.md
-└─ db/                    ← esquema PostgreSQL
-   ├─ README.md
-   ├─ 01-schema.sql
-   ├─ 02-partitions.sql
-   ├─ 03-rls.sql
-   ├─ 04-seed.sql
-   ├─ 05-test-rls.sql
-   └─ apply.ps1
+├─ db/                    ← esquema PostgreSQL
+│  ├─ README.md
+│  ├─ 01-schema.sql
+│  ├─ 02-partitions.sql
+│  ├─ 03-rls.sql
+│  ├─ 04-seed.sql
+│  ├─ 05-test-rls.sql
+│  └─ apply.ps1
+├─ src/
+│  ├─ proxy.ts            ← guarda de rotas (antigo middleware)
+│  ├─ app/
+│  │  ├─ login/           ← formulário de entrada
+│  │  ├─ mfa/             ← verificação em dois passos
+│  │  ├─ dashboard/       ← painel com KPIs do tenant
+│  │  └─ api/             ← health, auth, mfa
+│  └─ lib/                ← db (RLS), sessão, bcrypt, TOTP, RBAC, auditoria
+├─ scripts/smoke.mjs      ← teste HTTP ponta a ponta
+└─ tests/                 ← testes unitários (vitest)
 ```
-
----
-
-## Como levantar a base de dados local
-
-```powershell
-# 1. Copiar variáveis de ambiente
-Copy-Item .env.example .env
-
-# 2. Subir o Postgres
-docker compose up -d db
-
-# 3. Criar esquema, partições, RLS, dados de demonstração e correr os testes
-.\db\apply.ps1
-```
-
-Ligação: `postgresql://saasfar:saasfar_dev@localhost:5433/saasfar`
 
 ---
 
@@ -113,3 +140,26 @@ Ligação: `postgresql://saasfar:saasfar_dev@localhost:5433/saasfar`
   sequencial. **9/9 passaram.**
 - **Commit inicial** `0430ca3` — Fase 1 fechada (19 ficheiros, ~3 900 linhas).
   Repositório limpo, sem segredos (`.env` ignorado).
+- **Passo 5 — Esqueleto da aplicação.** Next.js 16 (App Router) + React 19 +
+  Tailwind 4 + TypeScript. Dependências instaladas com `npm` (o `pnpm` falhava
+  com `ERR_PNPM_EIO`). Criados `src/lib/`: `env` (validação com zod), `db`
+  (pool da app sujeito a RLS + pool de serviço; `withTenant()` usa
+  `set_config(..., true)` para o contexto morrer no COMMIT), `session`
+  (cookie opaco + hash SHA-256 na base), `password` (bcrypt), `totp` (RFC 6238
+  sem dependências), `crypto` (AES-256-GCM para o segredo 2FA), `rbac`,
+  `audit` e `format`.
+- **Passo 6 — Autenticação e painel.** Rotas `/api/auth/login`, `/logout`,
+  `/api/auth/mfa/{setup,enable,verify,status}` e `/api/health`. Páginas de
+  login, verificação 2FA (com chave manual e `otpauth://`) e painel com KPIs
+  do tenant (vendas do dia, produtos, lotes a expirar, stock baixo, vendas
+  recentes). `src/proxy.ts` protege `/dashboard/*` (Next 16 renomeou
+  `middleware` para `proxy`).
+- **Passo 7 — Verificação.** `npm run typecheck` e `npm run build` sem erros.
+  `npm test`: **19/19** testes unitários (vetores RFC 6238, política de
+  palavras-passe, RBAC, formatação). `npm run smoke`: **21/21** verificações
+  HTTP (health, login inválido, login, painel, acesso sem cookie, logout,
+  fluxo 2FA completo com ativação, bloqueio antes do código e verificação, e
+  rejeição de conta inexistente).
+- **Nota de ambiente.** O projeto foi copiado de `E:` para `C:\PROJECT\SAAS-FAR`
+  porque o SSD externo se desligou a meio de uma instalação; `E:` fica como
+  cópia de segurança.
