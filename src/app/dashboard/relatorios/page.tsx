@@ -35,6 +35,57 @@ export default async function ReportsPage() {
         </p>
       </div>
 
+      <form
+        className="flex flex-wrap items-end gap-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm print:hidden"
+        action="/api/exports/vendas"
+      >
+        <div>
+          <label htmlFor="from" className="mb-1 block text-xs font-medium text-slate-500">
+            De
+          </label>
+          <input
+            id="from"
+            name="from"
+            type="date"
+            className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-brand-500"
+          />
+        </div>
+        <div>
+          <label htmlFor="to" className="mb-1 block text-xs font-medium text-slate-500">
+            Até
+          </label>
+          <input
+            id="to"
+            name="to"
+            type="date"
+            className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-brand-500"
+          />
+        </div>
+        <button
+          type="submit"
+          className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-semibold text-white hover:bg-slate-700"
+        >
+          Exportar vendas
+        </button>
+        <button
+          type="submit"
+          formAction="/api/exports/stock"
+          className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+        >
+          Exportar stock
+        </button>
+        <button
+          type="submit"
+          formAction="/api/exports/caixa"
+          className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+        >
+          Exportar caixa
+        </button>
+        <p className="w-full text-xs text-slate-400">
+          Ficheiros CSV (abrem no Excel). Sem datas, exporta os últimos 30 dias.
+        </p>
+      </form>
+
       <section className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <p className="text-xs font-medium uppercase tracking-wide text-slate-500">

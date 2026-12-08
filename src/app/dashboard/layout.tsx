@@ -1,19 +1,44 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getSession } from '@/lib/session';
-import { roleLabel } from '@/lib/rbac';
+import { can, roleLabel, type Action } from '@/lib/rbac';
 import { LogoutButton } from './logout-button';
 
 export const dynamic = 'force-dynamic';
 
 const NAV = [
   { href: '/dashboard', label: 'Painel' },
-  { href: '/dashboard/vendas', label: 'Vendas' },
-  { href: '/dashboard/stock', label: 'Stock' },
-  { href: '/dashboard/produtos', label: 'Produtos' },
-  { href: '/dashboard/caixa', label: 'Caixa' },
-  { href: '/dashboard/relatorios', label: 'Relatórios' },
-  { href: '/dashboard/utilizadores', label: 'Utilizadores' },
+  { href: '/dashboard/vendas', label: 'Vendas', action: 'sales.create' as const },
+  { href: '/dashboard/stock', label: 'Stock', action: 'stock.manage' as const },
+  { href: '/dashboard/produtos', label: 'Produtos', action: 'stock.manage' as const },
+  { href: '/dashboard/clientes', label: 'Clientes', action: 'sales.create' as const },
+  {
+    href: '/dashboard/fornecedores',
+    label: 'Fornecedores',
+    action: 'stock.manage' as const,
+  },
+  { href: '/dashboard/caixa', label: 'Caixa', action: 'cash.close' as const },
+  {
+    href: '/dashboard/relatorios',
+    label: 'Relatórios',
+    action: 'reports.view' as const,
+  },
+  {
+    href: '/dashboard/utilizadores',
+    label: 'Utilizadores',
+    action: 'users.manage' as const,
+  },
+  {
+    href: '/dashboard/auditoria',
+    label: 'Auditoria',
+    action: 'users.manage' as const,
+  },
+  {
+    href: '/dashboard/configuracoes',
+    label: 'Configurações',
+    action: 'settings.manage' as const,
+  },
+  { href: '/dashboard/perfil', label: 'Perfil' },
 ];
 
 export default async function DashboardLayout({
@@ -24,9 +49,19 @@ export default async function DashboardLayout({
   if (!session) redirect('/login');
   if (!session.mfaVerified) redirect('/mfa');
 
+  const items = session.user.tenantId
+    ? NAV.filter((item) => {
+        const action = (item as { action?: Action }).action;
+        return !action || can(session.user.role, action);
+      })
+    : [
+        { href: '/dashboard', label: 'Painel' },
+        { href: '/dashboard/suporte', label: 'Suporte' },
+      ];
+
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="border-b border-slate-200 bg-white">
+      <header className="border-b border-slate-200 bg-white print:hidden">
         <div className="mx-auto flex max-w-6xl items-center gap-4 px-4 py-3">
           <Link href="/dashboard" className="flex items-center gap-2">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-600 text-sm font-bold text-white">
@@ -38,7 +73,7 @@ export default async function DashboardLayout({
           </Link>
 
           <nav className="flex flex-1 items-center gap-1 overflow-x-auto text-sm">
-            {(session.user.tenantId ? NAV : NAV.slice(0, 1)).map((item) => (
+            {items.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
@@ -67,7 +102,7 @@ export default async function DashboardLayout({
         {children}
       </main>
 
-      <footer className="border-t border-slate-200 bg-white">
+      <footer className="border-t border-slate-200 bg-white print:hidden">
         <div className="mx-auto max-w-6xl px-4 py-3 text-xs text-slate-400">
           SAAS-FAR · {session.user.tenantName ?? 'Suporte'} · Guiné-Bissau
         </div>

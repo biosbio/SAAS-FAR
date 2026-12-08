@@ -4,6 +4,8 @@ import { formatDateTime, formatXof } from '@/lib/format';
 import { can } from '@/lib/rbac';
 import { getSale } from '@/lib/sales';
 import { getSession } from '@/lib/session';
+import { getTenantSettings } from '@/lib/settings';
+import { PrintButton } from './print-button';
 import { VoidForm } from './void-form';
 
 export const dynamic = 'force-dynamic';
@@ -33,12 +35,17 @@ export default async function SaleDetailPage({
 
   if (!detail) notFound();
 
+  const settings = await getTenantSettings(
+    session.user.tenantId,
+    session.user.id,
+  );
+
   const { sale, items, payments } = detail;
   const voided = sale.status === 'voided';
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">
             Venda {sale.series}/{sale.number}
@@ -48,13 +55,37 @@ export default async function SaleDetailPage({
             {sale.cashier ? ` · ${sale.cashier}` : ''}
           </p>
         </div>
-        <Link
-          href="/dashboard/vendas"
-          className="text-sm font-medium text-slate-600 hover:text-slate-900"
-        >
-          ← Voltar às vendas
-        </Link>
+        <div className="flex items-center gap-3">
+          <PrintButton />
+          <Link
+            href="/dashboard/vendas"
+            className="text-sm font-medium text-slate-600 hover:text-slate-900"
+          >
+            ← Voltar às vendas
+          </Link>
+        </div>
       </div>
+
+      <header className="hidden border-b border-slate-300 pb-3 print:block">
+        <p className="text-lg font-bold">{settings?.name ?? 'Farmácia'}</p>
+        <p className="text-xs text-slate-600">
+          {settings?.legal_name ? `${settings.legal_name} · ` : ''}
+          {settings?.nif ? `NIF ${settings.nif} · ` : ''}
+          {settings?.address_line ?? ''}
+          {settings?.city ? `, ${settings.city}` : ''}
+        </p>
+        <p className="text-xs text-slate-600">
+          {settings?.phone ?? ''}
+          {settings?.email ? ` · ${settings.email}` : ''}
+        </p>
+        <p className="mt-2 text-sm font-semibold">
+          Fatura {sale.series}/{sale.number} · {formatDateTime(sale.created_at)}
+        </p>
+        <p className="text-xs text-slate-600">
+          Cliente: {sale.customer ?? 'Consumidor final'} · Operador:{' '}
+          {sale.cashier ?? '—'}
+        </p>
+      </header>
 
       {voided ? (
         <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
@@ -135,7 +166,7 @@ export default async function SaleDetailPage({
         </section>
 
         {!voided && can(session.user.role, 'sales.void') ? (
-          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm print:hidden">
             <h2 className="text-sm font-semibold">Anular venda</h2>
             <p className="mt-1 text-xs text-slate-500">
               A venda fica registada e o stock é reposto. A operação fica na
@@ -145,6 +176,13 @@ export default async function SaleDetailPage({
           </section>
         ) : null}
       </div>
+
+      <footer className="hidden border-t border-slate-300 pt-2 text-xs text-slate-600 print:block">
+        <p>{settings?.invoice_footer ?? 'Obrigado pela preferência.'}</p>
+        <p className="mt-1">
+          Documento emitido por SAAS-FAR · {formatDateTime(sale.created_at)}
+        </p>
+      </footer>
     </div>
   );
 }

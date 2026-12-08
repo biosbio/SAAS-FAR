@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getDashboardData } from '@/lib/dashboard';
 import { formatDateTime, formatNumber, formatXof } from '@/lib/format';
@@ -23,8 +24,11 @@ export default async function DashboardPage() {
             registada em auditoria.
           </p>
           <p className="mt-3 text-sm text-slate-500">
-            A consola de suporte com pedidos de acesso temporário entra na fase
-            de administração do SaaS.
+            A consola de suporte com pedidos de acesso temporário está em{' '}
+            <a href="/dashboard/suporte" className="font-medium text-brand-700 hover:underline">
+              /dashboard/suporte
+            </a>
+            .
           </p>
         </div>
       </div>
@@ -66,6 +70,27 @@ export default async function DashboardPage() {
           Resumo de {session.user.tenantName ?? 'a farmácia'}.
         </p>
       </div>
+
+      <section className="grid gap-2 sm:grid-cols-3">
+        <Link
+          href="/dashboard/vendas/nova"
+          className="rounded-xl bg-brand-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-brand-700"
+        >
+          Nova venda
+        </Link>
+        <Link
+          href="/dashboard/stock/entrada"
+          className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-100"
+        >
+          Entrada de stock
+        </Link>
+        <Link
+          href="/dashboard/caixa"
+          className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-100"
+        >
+          Caixa do turno
+        </Link>
+      </section>
 
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {kpis.map((kpi) => (

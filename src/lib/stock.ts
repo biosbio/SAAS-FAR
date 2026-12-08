@@ -145,6 +145,42 @@ export async function receiveStock(
   return result;
 }
 
+export type ExpiringBatch = {
+  id: string;
+  product_name: string;
+  batch_number: string;
+  expiry_date: string;
+  days_left: number;
+  quantity_available: string;
+};
+
+export async function listExpiringBatches(
+  tenantId: string,
+  userId: string,
+  days = 90,
+  limit = 50,
+): Promise<ExpiringBatch[]> {
+  const window = Math.min(Math.max(days, 1), 730);
+
+  return withTenant({ tenantId, userId }, async (client) => {
+    const { rows } = await client.query<ExpiringBatch>(
+      `SELECT b.id, p.name AS product_name, b.batch_number,
+              to_char(b.expiry_date, 'YYYY-MM-DD') AS expiry_date,
+              (b.expiry_date - current_date)::int AS days_left,
+              b.quantity_available::text
+         FROM product_batches b
+         JOIN products p ON p.id = b.product_id
+        WHERE b.quantity_available > 0
+          AND b.expiry_date IS NOT NULL
+          AND b.expiry_date <= current_date + ($1::int)
+        ORDER BY b.expiry_date ASC
+        LIMIT $2`,
+      [window, Math.min(Math.max(limit, 1), 200)],
+    );
+    return rows;
+  });
+}
+
 export type MovementRow = {
   id: string;
   product_name: string;

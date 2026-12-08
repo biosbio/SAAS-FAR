@@ -1,4 +1,4 @@
-import { servicePool } from './db';
+import { servicePool, withTenant } from './db';
 
 export type AuditEntry = {
   tenantId: string | null;
@@ -42,4 +42,48 @@ export async function writeAudit(entry: AuditEntry): Promise<void> {
   } catch (error) {
     console.error('[audit] falha ao registar', entry.action, error);
   }
+}
+
+export type AuditRow = {
+  id: string;
+  action: string;
+  entity: string;
+  entity_id: string | null;
+  actor: string | null;
+  actor_role: string | null;
+  reason: string | null;
+  ip: string | null;
+  created_at: string;
+};
+
+export async function listAudit(
+  tenantId: string,
+  userId: string,
+  options: { search?: string; limit?: number } = {},
+): Promise<AuditRow[]> {
+  const search = options.search?.trim() ?? '';
+  const limit = Math.min(Math.max(options.limit ?? 100, 1), 200);
+
+  return withTenant({ tenantId, userId }, async (client) => {
+    const { rows } = await client.query<AuditRow>(
+      `SELECT a.id,
+              a.action,
+              a.entity,
+              a.entity_id,
+              u.full_name AS actor,
+              a.actor_role,
+              a.reason,
+              host(a.ip) AS ip,
+              a.created_at
+         FROM audit_log a
+         LEFT JOIN users u ON u.id = a.actor_user_id
+        WHERE ($1 = '' OR a.action ILIKE '%' || $1 || '%'
+               OR a.entity ILIKE '%' || $1 || '%')
+        ORDER BY a.created_at DESC
+        LIMIT $2`,
+      [search, limit],
+    );
+
+    return rows;
+  });
 }

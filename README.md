@@ -24,9 +24,13 @@ fornecedores, fecho de caixa, relatórios e identidade visual própria por farm�
 | Testes unitários + smoke HTTP | ✅ concluído (19 + 21) |
 | Núcleo de vendas (POS, catálogo, stock, relatórios) | ✅ concluído |
 | Entradas de stock, caixa e utilizadores | ✅ concluído |
-| Clientes, fornecedores e configuração da farmácia | ⏳ próximo |
+| Clientes, fornecedores e configuração da farmácia | ✅ concluído |
+| Auditoria, perfil, exportações e consola de suporte | ✅ concluído |
+| POS offline (fila local + sincronização) | ✅ concluído |
+| Fatura imprimível com dados da farmácia | ✅ concluído |
+| Módulo de receitas médicas e compras formais | ⏳ próximo |
 
-**Fase atual:** 2 — Operação diária a funcionar. Próximo: clientes, fornecedores e configuração.
+**Fase atual:** 2 — Operação diária completa. Próximo: receitas médicas, encomendas a fornecedores e relatórios fiscais.
 
 ---
 
@@ -57,7 +61,7 @@ Abrir <http://localhost:3000>. Conta de demonstração: `admin@demo.gw` /
 | `npm test` | Testes unitários (vitest) |
 | `npm run smoke` | Teste HTTP ponta a ponta (servidor ligado) |
 | `npm run smoke:sales` | Teste HTTP do fluxo de vendas e stock |
-| `npm run smoke:ops` | Teste HTTP de stock, caixa, utilizadores e permissões |
+| `npm run smoke:ops` | Teste HTTP de stock, caixa, utilizadores, cadastros, exportações e suporte |
 | `npm run db:apply` | Recria a base local e corre os testes de RLS |
 
 ---
@@ -184,3 +188,13 @@ SAAS-FAR/
   desativar, repor palavra-passe, 2FA obrigatório). `npm run smoke:ops`:
   **23/23** verificações, incluindo permissões por papel (técnico não cria
   produtos, não abre caixa nem cria contas).
+- **Passo 10 — Cadastros, auditoria e suporte.** Clientes com histórico de
+  compras, fornecedores com validação de duplicados, configuração da farmácia
+  (nome, NIF, endereço, cor, rodapé de fatura), consulta de auditoria imutável,
+  alteração da própria palavra-passe (revoga todas as sessões) e consola de
+  suporte com pedidos de acesso temporário registados. Exportações CSV de
+  vendas, stock e caixa (com BOM para o Excel). Fatura imprimível com os dados
+  da farmácia e rodapé configurável. POS com fila offline em `localStorage` e
+  sincronização automática por `local_id`. `npm run smoke:ops`: **46/46**
+  verificações (produto, stock, caixa, vendas, clientes, fornecedores,
+  configurações, auditoria, perfil, exportações, suporte e permissões).

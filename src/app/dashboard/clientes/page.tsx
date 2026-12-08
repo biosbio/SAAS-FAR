@@ -1,0 +1,99 @@
+import { redirect } from 'next/navigation';
+import { listCustomers } from '@/lib/customers';
+import { formatDate, formatXof } from '@/lib/format';
+import { can } from '@/lib/rbac';
+import { getSession } from '@/lib/session';
+import { CustomerForm } from './customer-form';
+
+export const dynamic = 'force-dynamic';
+
+export default async function CustomersPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string }>;
+}) {
+  const session = await getSession();
+
+  if (!session) redirect('/login');
+  if (!session.user.tenantId) redirect('/login');
+
+  const params = await searchParams;
+  const search = params.q ?? '';
+
+  const customers = await listCustomers(
+    session.user.tenantId,
+    session.user.id,
+    { search },
+  );
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl font-semibold tracking-tight">Clientes</h1>
+        <p className="mt-1 text-sm text-slate-500">
+          {customers.length} cliente(s). Guarde apenas o necessário.
+        </p>
+      </div>
+
+      <form className="flex gap-2" action="/dashboard/clientes">
+        <input
+          name="q"
+          defaultValue={search}
+          placeholder="Pesquisar por nome ou telefone"
+          className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+        />
+        <button
+          type="submit"
+          className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-700"
+        >
+          Procurar
+        </button>
+      </form>
+
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        {customers.length === 0 ? (
+          <p className="px-4 py-10 text-center text-sm text-slate-400">
+            Nenhum cliente encontrado.
+          </p>
+        ) : (
+          <table className="w-full text-sm">
+            <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-4 py-2.5 font-medium">Nome</th>
+                <th className="hidden px-4 py-2.5 font-medium sm:table-cell">
+                  Contacto
+                </th>
+                <th className="px-4 py-2.5 text-right font-medium">Compras</th>
+                <th className="px-4 py-2.5 text-right font-medium">Total</th>
+                <th className="hidden px-4 py-2.5 font-medium md:table-cell">
+                  Desde
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {customers.map((customer) => (
+                <tr key={customer.id} className="hover:bg-slate-50">
+                  <td className="px-4 py-2.5 font-medium">{customer.name}</td>
+                  <td className="hidden px-4 py-2.5 text-slate-600 sm:table-cell">
+                    {customer.phone ?? customer.email ?? '—'}
+                  </td>
+                  <td className="px-4 py-2.5 text-right tabular-nums text-slate-600">
+                    {customer.sales_count}
+                  </td>
+                  <td className="px-4 py-2.5 text-right font-medium tabular-nums">
+                    {formatXof(customer.total_spent)}
+                  </td>
+                  <td className="hidden px-4 py-2.5 text-slate-500 md:table-cell">
+                    {formatDate(customer.created_at)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      {can(session.user.role, 'sales.create') ? <CustomerForm /> : null}
+    </div>
+  );
+}

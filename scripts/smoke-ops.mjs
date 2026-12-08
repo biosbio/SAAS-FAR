@@ -180,6 +180,86 @@ async function main() {
   check('página de utilizadores abre', usersPage.status === 200);
   check('lista mostra o novo utilizador', usersHtml.includes(email));
 
+  console.log('\n[5b] Cadastros e configurações');
+  const customerResponse = await call('/api/customers', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: `Cliente Teste ${stamp}`,
+      phone: '+245 955 000 000',
+    }),
+  });
+  const customerBody = await customerResponse.json();
+  check('cliente criado', customerResponse.status === 201, JSON.stringify(customerBody));
+
+  const customerSearch = await (
+    await call(`/api/customers?q=${encodeURIComponent(stamp)}`)
+  ).json();
+  check(
+    'cliente aparece na pesquisa',
+    customerSearch.items?.some((item) => item.id === customerBody.customer?.id),
+  );
+
+  const supplierResponse = await call('/api/suppliers', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: `Fornecedor Teste ${stamp}`,
+      nif: '123456789',
+      phone: '+245 955 111 111',
+    }),
+  });
+  check('fornecedor criado', supplierResponse.status === 201);
+
+  const supplierDuplicate = await call('/api/suppliers', {
+    method: 'POST',
+    body: JSON.stringify({ name: `Fornecedor Teste ${stamp}` }),
+  });
+  check('fornecedor duplicado recusado', supplierDuplicate.status === 409);
+
+  const settingsResponse = await call('/api/settings', {
+    method: 'PUT',
+    body: JSON.stringify({
+      name: 'Farmácia Demo',
+      invoiceFooter: 'Obrigado pela preferência.',
+      primaryColor: '#0B6E4F',
+      locale: 'pt',
+    }),
+  });
+  check('configurações guardadas', settingsResponse.status === 200);
+
+  const badColor = await call('/api/settings', {
+    method: 'PUT',
+    body: JSON.stringify({ name: 'Farmácia Demo', primaryColor: 'verde' }),
+  });
+  check('cor inválida recusada', badColor.status === 400, `status ${badColor.status}`);
+
+  for (const [path, label] of [
+    ['/dashboard/clientes', 'clientes'],
+    ['/dashboard/fornecedores', 'fornecedores'],
+    ['/dashboard/configuracoes', 'configurações'],
+    ['/dashboard/auditoria', 'auditoria'],
+    ['/dashboard/perfil', 'perfil'],
+  ]) {
+    const page = await call(path);
+    check(`página de ${label} abre`, page.status === 200, `status ${page.status}`);
+  }
+
+  console.log('\n[5c] Exportações');
+  for (const [kind, header] of [
+    ['vendas', 'Série'],
+    ['stock', 'Validade'],
+    ['caixa', 'Diferença total'],
+  ]) {
+    const response = await call(`/api/exports/${kind}`);
+    const text = await response.text();
+    check(
+      `exportação de ${kind}`,
+      response.status === 200 &&
+        /text\/csv/.test(response.headers.get('content-type') ?? '') &&
+        text.includes(header),
+      `status ${response.status}`,
+    );
+  }
+
   await call('/api/auth/logout', { method: 'POST' });
   cookies.clear();
 
@@ -220,6 +300,55 @@ async function main() {
 
   const deactivatedLogin = await login(email, 'Demo!Teste2026');
   check('conta desativada não entra', deactivatedLogin.status === 403, `status ${deactivatedLogin.status}`);
+
+  await call('/api/auth/logout', { method: 'POST' });
+  cookies.clear();
+
+  console.log('\n[8] Consola de suporte');
+  const support = await login('suporte@saasfar.gw', 'Demo!Suporte2026');
+  check('login do suporte', support.status === 200, JSON.stringify(support.body));
+
+  const supportPage = await call('/dashboard/suporte');
+  const supportHtml = (await supportPage.text()).replace(/<!-- -->/g, '');
+  check('consola de suporte abre', supportPage.status === 200);
+  check('consola lista a farmácia demo', supportHtml.includes('Farmácia Demo'));
+
+  const tenantId = '11111111-1111-1111-1111-111111111111';
+  const grant = await call('/api/support/access', {
+    method: 'POST',
+    body: JSON.stringify({
+      tenantId,
+      reason: 'Teste automático de acesso de suporte',
+      minutes: 15,
+    }),
+  });
+  const grantBody = await grant.json();
+  check('acesso de suporte registado', grant.status === 201, JSON.stringify(grantBody));
+
+  const badReason = await call('/api/support/access', {
+    method: 'POST',
+    body: JSON.stringify({ tenantId, reason: 'x', minutes: 15 }),
+  });
+  check('motivo curto recusado', badReason.status === 400, `status ${badReason.status}`);
+
+  await call('/api/auth/logout', { method: 'POST' });
+  cookies.clear();
+
+  const pharmacist = await login('farmaceutico@demo.gw', 'Demo!Farmacia2026');
+  check('login do farmacêutico', pharmacist.status === 200);
+
+  const forbidden = await call('/api/support/access', {
+    method: 'POST',
+    body: JSON.stringify({
+      tenantId,
+      reason: 'Tentativa sem permissão',
+      minutes: 15,
+    }),
+  });
+  check('farmácia não usa consola de suporte', forbidden.status === 403, `status ${forbidden.status}`);
+
+  const supportAsTenant = await call('/dashboard/suporte');
+  check('página de suporte redireciona farmácia', supportAsTenant.status === 307, `status ${supportAsTenant.status}`);
 
   await call('/api/auth/logout', { method: 'POST' });
 

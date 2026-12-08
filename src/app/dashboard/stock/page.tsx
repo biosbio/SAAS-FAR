@@ -43,20 +43,29 @@ export default async function StockPage({
           </p>
         </div>
 
-        <div className="flex gap-1 rounded-lg border border-slate-300 bg-white p-0.5 text-xs">
-          {[30, 90, 180, 0].map((value) => (
-            <Link
-              key={value}
-              href={`/dashboard/stock?exp=${value}`}
-              className={
-                (value === 0 ? !days : days === value)
-                  ? 'rounded-md bg-slate-900 px-2.5 py-1 font-medium text-white'
-                  : 'rounded-md px-2.5 py-1 font-medium text-slate-600 hover:bg-slate-100'
-              }
-            >
-              {value === 0 ? 'Todas' : `${value}d`}
-            </Link>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex gap-1 rounded-lg border border-slate-300 bg-white p-0.5 text-xs">
+            {[30, 90, 180, 0].map((value) => (
+              <Link
+                key={value}
+                href={`/dashboard/stock?exp=${value}`}
+                className={
+                  (value === 0 ? !days : days === value)
+                    ? 'rounded-md bg-slate-900 px-2.5 py-1 font-medium text-white'
+                    : 'rounded-md px-2.5 py-1 font-medium text-slate-600 hover:bg-slate-100'
+                }
+              >
+                {value === 0 ? 'Todas' : `${value}d`}
+              </Link>
+            ))}
+          </div>
+
+          <Link
+            href="/dashboard/stock/entrada"
+            className="rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-brand-700"
+          >
+            Entrada de stock
+          </Link>
         </div>
       </div>
 

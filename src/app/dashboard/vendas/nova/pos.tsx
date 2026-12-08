@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -16,6 +16,8 @@ type Product = {
 };
 
 type CartLine = Product & { quantity: number };
+
+type Customer = { id: string; name: string; phone: string | null };
 
 const METHODS = [
   { value: 'cash', label: 'Dinheiro' },
@@ -43,6 +45,43 @@ function round2(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
+const QUEUE_KEY = 'saasfar.pendingSales.v1';
+
+type PendingSale = {
+  localId: string;
+  payload: Record<string, unknown>;
+  label: string;
+  createdAt: string;
+};
+
+function readQueue(): PendingSale[] {
+  if (typeof window === 'undefined') return [];
+
+  try {
+    const raw = window.localStorage.getItem(QUEUE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? (parsed as PendingSale[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeQueue(items: PendingSale[]): void {
+  try {
+    window.localStorage.setItem(QUEUE_KEY, JSON.stringify(items));
+  } catch {
+    // Armazenamento cheio ou bloqueado: a venda fica apenas em memória.
+  }
+}
+
+function enqueue(item: PendingSale): void {
+  writeQueue([...readQueue(), item]);
+}
+
+function dequeue(localId: string): void {
+  writeQueue(readQueue().filter((item) => item.localId !== localId));
+}
+
 export function Pos() {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Product[]>([]);
@@ -51,10 +90,64 @@ export function Pos() {
   const [discount, setDiscount] = useState('0');
   const [method, setMethod] = useState<(typeof METHODS)[number]['value']>('cash');
   const [reference, setReference] = useState('');
+  const [customerQuery, setCustomerQuery] = useState('');
+  const [customerResults, setCustomerResults] = useState<Customer[]>([]);
+  const [customer, setCustomer] = useState<Customer | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState<{ id: string; number: string; total: string } | null>(null);
+  const [pending, setPending] = useState(0);
+  const [online, setOnline] = useState(true);
+  const [offlineSale, setOfflineSale] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setOnline(navigator.onLine);
+    setPending(readQueue().length);
+
+    const sync = async () => {
+      const items = readQueue();
+
+      for (const item of items) {
+        try {
+          const response = await fetch('/api/sales', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(item.payload),
+          });
+
+          // 2xx: gravada (ou já existia). 4xx: nunca vai passar, descarta.
+          if (response.ok || (response.status >= 400 && response.status < 500)) {
+            dequeue(item.localId);
+          } else {
+            break;
+          }
+        } catch {
+          break;
+        }
+      }
+
+      const remaining = readQueue().length;
+      setPending(remaining);
+      if (remaining === 0) setOfflineSale(null);
+    };
+
+    const handleOnline = () => {
+      setOnline(true);
+      void sync();
+    };
+    const handleOffline = () => setOnline(false);
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    if (navigator.onLine) void sync();
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   useEffect(() => {
     const term = query.trim();
@@ -88,6 +181,30 @@ export function Pos() {
       clearTimeout(timer);
     };
   }, [query]);
+
+  useEffect(() => {
+    const term = customerQuery.trim();
+    if (term.length < 2 || customer) {
+      setCustomerResults([]);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const response = await fetch(
+        `/api/customers?q=${encodeURIComponent(term)}`,
+      );
+      const data = (await response.json().catch(() => ({}))) as {
+        items?: Customer[];
+      };
+      if (!cancelled) setCustomerResults(data.items ?? []);
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [customerQuery, customer]);
 
   const subtotal = useMemo(
     () =>
@@ -167,25 +284,31 @@ export function Pos() {
 
     setSubmitting(true);
 
+    const localId = crypto.randomUUID();
+    const payload = {
+      items: cart.map((line) => ({
+        productId: line.id,
+        quantity: line.quantity,
+      })),
+      payments: [
+        {
+          method,
+          amount: total,
+          reference: DIGITAL.has(method) ? reference.trim() : null,
+        },
+      ],
+      discount: discountValue,
+      customerId: customer?.id ?? null,
+      localId,
+    };
+
+    const label = `${cart.length} linha(s) · ${money(total)}`;
+
     try {
       const response = await fetch('/api/sales', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          items: cart.map((line) => ({
-            productId: line.id,
-            quantity: line.quantity,
-          })),
-          payments: [
-            {
-              method,
-              amount: total,
-              reference: DIGITAL.has(method) ? reference.trim() : null,
-            },
-          ],
-          discount: discountValue,
-          localId: crypto.randomUUID(),
-        }),
+        body: JSON.stringify(payload),
       });
 
       const data = (await response.json().catch(() => ({}))) as {
@@ -203,12 +326,21 @@ export function Pos() {
         number: `${data.sale.series}/${data.sale.number}`,
         total: data.sale.total,
       });
+      setOfflineSale(null);
       setCart([]);
       setDiscount('0');
       setReference('');
       setMethod('cash');
     } catch {
-      setError('Falha de ligação ao servidor.');
+      // Sem rede: guarda a venda no dispositivo e sincroniza quando voltar.
+      enqueue({ localId, payload, label, createdAt: new Date().toISOString() });
+      setPending(readQueue().length);
+      setOfflineSale(`${label} guardada no dispositivo.`);
+      setDone(null);
+      setCart([]);
+      setDiscount('0');
+      setReference('');
+      setMethod('cash');
     } finally {
       setSubmitting(false);
     }
@@ -230,6 +362,28 @@ export function Pos() {
           ← Voltar às vendas
         </Link>
       </div>
+
+      {!online || pending > 0 ? (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          <p className="font-semibold">
+            {online ? 'A sincronizar vendas…' : 'Sem ligação à internet'}
+          </p>
+          <p className="mt-1 text-xs">
+            {pending > 0
+              ? `${pending} venda(s) guardada(s) neste dispositivo. Serão enviadas automaticamente quando a ligação voltar.`
+              : 'As vendas ficam guardadas no dispositivo até a ligação voltar.'}
+          </p>
+        </div>
+      ) : null}
+
+      {offlineSale ? (
+        <div className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900">
+          <p className="font-semibold">Venda guardada localmente.</p>
+          <p className="mt-1">
+            {offlineSale} O recibo é emitido quando sincronizar.
+          </p>
+        </div>
+      ) : null}
 
       {done ? (
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
@@ -402,6 +556,62 @@ export function Pos() {
             <div className="flex items-center justify-between border-t border-slate-100 pt-2 text-base">
               <span className="font-semibold">Total</span>
               <span className="font-semibold tabular-nums">{money(total)}</span>
+            </div>
+
+            <div>
+              <label
+                htmlFor="customer"
+                className="mb-1 block text-sm font-medium text-slate-700"
+              >
+                Cliente (opcional)
+              </label>
+
+              {customer ? (
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm">
+                  <span className="min-w-0 truncate">{customer.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomer(null);
+                      setCustomerQuery('');
+                    }}
+                    className="text-xs font-medium text-slate-400 hover:text-red-600"
+                  >
+                    Remover
+                  </button>
+                </div>
+              ) : (
+                <div className="relative">
+                  <input
+                    id="customer"
+                    value={customerQuery}
+                    onChange={(event) => setCustomerQuery(event.target.value)}
+                    placeholder="Nome ou telefone"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+                  />
+                  {customerResults.length > 0 ? (
+                    <ul className="absolute z-10 mt-1 max-h-48 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg">
+                      {customerResults.map((item) => (
+                        <li key={item.id}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCustomer(item);
+                              setCustomerResults([]);
+                            }}
+                            className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-slate-50"
+                          >
+                            <span className="min-w-0 truncate">{item.name}</span>
+                            <span className="text-xs text-slate-400">
+                              {item.phone ?? ''}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              )}
             </div>
 
             <div>
