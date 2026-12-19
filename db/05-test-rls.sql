@@ -236,4 +236,29 @@ BEGIN
 END $$;
 ROLLBACK;
 
+-- -----------------------------------------------------------------------------
+-- 10. Receitas médicas isoladas por farmácia
+-- -----------------------------------------------------------------------------
+BEGIN;
+SET LOCAL app.tenant_id = '11111111-1111-1111-1111-111111111111';
+
+DO $$
+DECLARE n integer;
+BEGIN
+  SELECT count(*) INTO n FROM prescriptions;
+  IF n <> 0 THEN
+    RAISE EXCEPTION 'FALHA: tenant A viu % receitas', n;
+  END IF;
+
+  BEGIN
+    INSERT INTO prescriptions (tenant_id, doctor_name)
+    VALUES ('99999999-9999-9999-9999-999999999999', 'Dr. Intruso');
+    RAISE EXCEPTION 'FALHA: receita cross-tenant foi aceite';
+  EXCEPTION
+    WHEN insufficient_privilege THEN
+      RAISE NOTICE 'OK  receitas -> isoladas e INSERT cross-tenant bloqueado';
+  END;
+END $$;
+COMMIT;
+
 \echo '== Todos os testes passaram =='

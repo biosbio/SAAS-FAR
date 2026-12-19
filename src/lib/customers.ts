@@ -20,6 +20,7 @@ export type CustomerRow = {
   created_at: string;
   sales_count: number;
   total_spent: string;
+  balance: string;
 };
 
 export async function listCustomers(
@@ -34,7 +35,21 @@ export async function listCustomers(
     const { rows } = await client.query<CustomerRow>(
       `SELECT c.id, c.name, c.phone, c.email, c.notes, c.created_at,
               count(s.id)::int AS sales_count,
-              coalesce(sum(s.total), 0)::text AS total_spent
+              coalesce(sum(s.total), 0)::text AS total_spent,
+              (
+                coalesce((
+                  SELECT sum(p.amount)
+                    FROM payments p
+                    JOIN sales cs ON cs.id = p.sale_id AND cs.tenant_id = p.tenant_id
+                   WHERE p.tenant_id = c.tenant_id AND cs.customer_id = c.id
+                     AND p.method = 'credit' AND cs.status = 'completed'
+                ), 0)
+                - coalesce((
+                  SELECT sum(cp.amount)
+                    FROM customer_payments cp
+                   WHERE cp.tenant_id = c.tenant_id AND cp.customer_id = c.id
+                ), 0)
+              )::text AS balance
          FROM customers c
          LEFT JOIN sales s ON s.customer_id = c.id AND s.status = 'completed'
         WHERE c.anonymized_at IS NULL

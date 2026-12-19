@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { listProducts } from '@/lib/catalog';
 import { formatNumber, formatXof } from '@/lib/format';
@@ -88,6 +89,7 @@ export default async function ProductsPage({
                   Mínimo
                 </th>
                 <th className="px-4 py-2.5 text-right font-medium">Preço</th>
+                <th className="px-4 py-2.5" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -125,6 +127,14 @@ export default async function ProductsPage({
                     </td>
                     <td className="px-4 py-2.5 text-right font-medium tabular-nums">
                       {formatXof(product.sale_price)}
+                    </td>
+                    <td className="px-4 py-2.5 text-right">
+                      <Link
+                        href={`/dashboard/produtos/${product.id}`}
+                        className="text-xs font-medium text-brand-700 hover:underline"
+                      >
+                        Editar
+                      </Link>
                     </td>
                   </tr>
                 );

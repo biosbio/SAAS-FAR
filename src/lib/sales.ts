@@ -29,14 +29,23 @@ export type SaleItemInput = {
   quantity: number;
 };
 
+export type PrescriptionInput = {
+  doctorName: string;
+  doctorLicense?: string | null;
+  issuedAt?: string | null;
+  notes?: string | null;
+};
+
 export type CreateSaleInput = {
   tenantId: string;
   userId: string;
   items: SaleItemInput[];
   payments: PaymentInput[];
   discount?: number;
+  change?: number;
   customerId?: string | null;
   localId?: string | null;
+  prescription?: PrescriptionInput | null;
 };
 
 export type CreatedSale = {
@@ -44,6 +53,7 @@ export type CreatedSale = {
   series: string;
   number: string;
   total: string;
+  change: string;
   createdAt: string;
 };
 
@@ -58,6 +68,7 @@ type ProductForSale = {
   name: string;
   unit_price: string;
   tax_rate: string;
+  requires_prescription: boolean;
   is_active: boolean;
 };
 
@@ -102,9 +113,11 @@ export async function createSale(input: CreateSaleInput): Promise<CreatedSale> {
           series: string;
           number: string;
           total: string;
+          change: string;
           created_at: string;
         }>(
-          `SELECT s.id, s.series, s.number::text, s.total::text, s.created_at
+          `SELECT s.id, s.series, s.number::text, s.total::text,
+                  s.change_amount::text AS change, s.created_at
              FROM sale_sync_keys k
              JOIN sales s ON s.id = k.sale_id AND s.tenant_id = k.tenant_id
             WHERE k.tenant_id = $1 AND k.local_id = $2
@@ -119,6 +132,7 @@ export async function createSale(input: CreateSaleInput): Promise<CreatedSale> {
             series: found.series,
             number: found.number,
             total: found.total,
+            change: found.change,
             createdAt: found.created_at,
             duplicate: true,
           };
@@ -128,7 +142,8 @@ export async function createSale(input: CreateSaleInput): Promise<CreatedSale> {
       const productIds = [...merged.keys()];
 
       const products = await client.query<ProductForSale>(
-        `SELECT id, name, sale_price::text AS unit_price, tax_rate::text, is_active
+        `SELECT id, name, sale_price::text AS unit_price, tax_rate::text,
+                requires_prescription, is_active
            FROM products
           WHERE tenant_id = $1
             AND id = ANY($2::uuid[])`,
@@ -221,18 +236,55 @@ export async function createSale(input: CreateSaleInput): Promise<CreatedSale> {
 
       const total = round2(subtotal - discount);
 
-      const paid = round2(
+      const received = round2(
         input.payments.reduce((sum, payment) => sum + payment.amount, 0),
       );
+      const change = round2(input.change ?? 0);
 
-      if (Math.abs(paid - total) > 0.01) {
+      if (!Number.isFinite(change) || change < 0) {
+        throw new SaleError('Troco inválido.', 400);
+      }
+
+      if (Math.abs(received - change - total) > 0.01) {
         throw new SaleError(
-          `Os pagamentos somam ${paid.toFixed(2)} mas o total é ${total.toFixed(2)}.`,
+          `Os pagamentos somam ${received.toFixed(2)} e o troco ${change.toFixed(2)}, mas o total é ${total.toFixed(2)}.`,
           400,
         );
       }
 
-      for (const payment of input.payments) {
+      const cashReceived = round2(
+        input.payments
+          .filter((payment) => payment.method === 'cash')
+          .reduce((sum, payment) => sum + payment.amount, 0),
+      );
+
+      if (change > cashReceived + 0.001) {
+        throw new SaleError(
+          'O troco não pode exceder o dinheiro recebido.',
+          400,
+        );
+      }
+
+      const appliedPayments = input.payments.map((payment) => ({
+        ...payment,
+        amount: round2(payment.amount),
+      }));
+
+      let toReduce = change;
+      for (let index = appliedPayments.length - 1; index >= 0 && toReduce > 0; index -= 1) {
+        const payment = appliedPayments[index];
+        if (payment.method !== 'cash') continue;
+
+        const reduce = Math.min(payment.amount, toReduce);
+        payment.amount = round2(payment.amount - reduce);
+        toReduce = round2(toReduce - reduce);
+      }
+
+      const effectivePayments = appliedPayments.filter(
+        (payment) => payment.amount > 0,
+      );
+
+      for (const payment of effectivePayments) {
         if (DIGITAL_METHODS.has(payment.method)) {
           if (!payment.reference || payment.reference.trim() === '') {
             throw new SaleError(
@@ -241,6 +293,17 @@ export async function createSale(input: CreateSaleInput): Promise<CreatedSale> {
             );
           }
         }
+      }
+
+      const needsPrescription = allocations.some(
+        (line) => byId.get(line.productId)?.requires_prescription,
+      );
+
+      if (needsPrescription && !input.prescription?.doctorName?.trim()) {
+        throw new SaleError(
+          'Esta venda inclui medicamentos sujeitos a receita. Indique o médico prescritor.',
+          400,
+        );
       }
 
       if (input.customerId) {
@@ -264,14 +327,39 @@ export async function createSale(input: CreateSaleInput): Promise<CreatedSale> {
       );
       const number = numberRow.rows[0].number;
 
+      let prescriptionId: string | null = null;
+
+      if (input.prescription?.doctorName?.trim()) {
+        const prescription = await client.query<{ id: string }>(
+          `INSERT INTO prescriptions
+             (tenant_id, customer_id, doctor_name, doctor_license, issued_at,
+              notes, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           RETURNING id`,
+          [
+            input.tenantId,
+            input.customerId ?? null,
+            input.prescription.doctorName.trim(),
+            input.prescription.doctorLicense?.trim() || null,
+            input.prescription.issuedAt || null,
+            input.prescription.notes?.trim() || null,
+            input.userId,
+          ],
+        );
+
+        prescriptionId = prescription.rows[0].id;
+      }
+
       const inserted = await client.query<{
         id: string;
         created_at: string;
       }>(
         `INSERT INTO sales
            (tenant_id, series, number, customer_id, cashier_id, status,
-            subtotal, discount, total, currency, local_id)
-         VALUES ($1, 'A', $2, $3, $4, 'completed', $5, $6, $7, 'XOF', $8)
+            subtotal, discount, total, change_amount, prescription_id, currency,
+            local_id)
+         VALUES ($1, 'A', $2, $3, $4, 'completed', $5, $6, $7, $8, $9, 'XOF',
+                 $10)
          RETURNING id, created_at`,
         [
           input.tenantId,
@@ -281,6 +369,8 @@ export async function createSale(input: CreateSaleInput): Promise<CreatedSale> {
           subtotal,
           discount,
           total,
+          change,
+          prescriptionId,
           input.localId ?? null,
         ],
       );
@@ -323,7 +413,7 @@ export async function createSale(input: CreateSaleInput): Promise<CreatedSale> {
         );
       }
 
-      for (const payment of input.payments) {
+      for (const payment of effectivePayments) {
         await client.query(
           `INSERT INTO payments
              (tenant_id, sale_id, method, amount, reference, status,
@@ -353,6 +443,7 @@ export async function createSale(input: CreateSaleInput): Promise<CreatedSale> {
         series: 'A',
         number,
         total: total.toFixed(2),
+        change: change.toFixed(2),
         createdAt: inserted.rows[0].created_at,
         duplicate: false,
       };
@@ -375,6 +466,7 @@ export async function createSale(input: CreateSaleInput): Promise<CreatedSale> {
     series: sale.series,
     number: sale.number,
     total: sale.total,
+    change: sale.change,
     createdAt: sale.createdAt,
   };
 }
@@ -437,10 +529,14 @@ export type SaleDetail = {
     subtotal: string;
     discount: string;
     total: string;
+    change: string;
     created_at: string;
     cashier: string | null;
     customer: string | null;
     void_reason: string | null;
+    doctor_name: string | null;
+    doctor_license: string | null;
+    prescription_issued_at: string | null;
   };
   items: Array<{
     id: string;
@@ -467,11 +563,15 @@ export async function getSale(
   return withTenant({ tenantId, userId }, async (client) => {
     const sale = await client.query<SaleDetail['sale']>(
       `SELECT s.id, s.series, s.number::text, s.status, s.subtotal::text,
-              s.discount::text, s.total::text, s.created_at,
-              u.full_name AS cashier, c.name AS customer, s.void_reason
+              s.discount::text, s.total::text, s.change_amount::text AS change,
+              s.created_at,
+              u.full_name AS cashier, c.name AS customer, s.void_reason,
+              p.doctor_name, p.doctor_license,
+              to_char(p.issued_at, 'YYYY-MM-DD') AS prescription_issued_at
          FROM sales s
          LEFT JOIN users u ON u.id = s.cashier_id
          LEFT JOIN customers c ON c.id = s.customer_id
+         LEFT JOIN prescriptions p ON p.id = s.prescription_id
         WHERE s.id = $1
         LIMIT 1`,
       [saleId],

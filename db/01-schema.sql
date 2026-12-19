@@ -425,6 +425,27 @@ BEGIN
 END $$;
 
 -- -----------------------------------------------------------------------------
+-- Receitas médicas (obrigatórias para produtos que as exigem)
+-- -----------------------------------------------------------------------------
+CREATE TABLE prescriptions (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id       uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  customer_id     uuid,
+  doctor_name     text NOT NULL CHECK (length(trim(doctor_name)) >= 3),
+  doctor_license  text,
+  issued_at       date,
+  notes           text,
+  created_by      uuid,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (tenant_id, id),
+  FOREIGN KEY (tenant_id, customer_id) REFERENCES customers (tenant_id, id),
+  FOREIGN KEY (tenant_id, created_by) REFERENCES users (tenant_id, id)
+);
+
+CREATE INDEX prescriptions_tenant_created
+  ON prescriptions (tenant_id, created_at DESC);
+
+-- -----------------------------------------------------------------------------
 -- Vendas (particionadas por mês em created_at)
 -- -----------------------------------------------------------------------------
 CREATE TABLE sales (
@@ -439,6 +460,8 @@ CREATE TABLE sales (
   subtotal             numeric(14,2) NOT NULL DEFAULT 0 CHECK (subtotal >= 0),
   discount             numeric(14,2) NOT NULL DEFAULT 0 CHECK (discount >= 0),
   total                numeric(14,2) NOT NULL DEFAULT 0 CHECK (total >= 0),
+  change_amount        numeric(14,2) NOT NULL DEFAULT 0 CHECK (change_amount >= 0),
+  prescription_id      uuid,
   currency             char(3) NOT NULL DEFAULT 'XOF',
   invoice_logo_asset_id uuid,
   invoice_logo_path    text,
@@ -452,6 +475,7 @@ CREATE TABLE sales (
   created_at           timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (id, created_at),
   FOREIGN KEY (tenant_id, invoice_logo_asset_id) REFERENCES branding_assets (tenant_id, id),
+  FOREIGN KEY (tenant_id, prescription_id) REFERENCES prescriptions (tenant_id, id),
   FOREIGN KEY (tenant_id, terminal_id) REFERENCES terminals (tenant_id, id),
   FOREIGN KEY (tenant_id, customer_id) REFERENCES customers (tenant_id, id),
   FOREIGN KEY (tenant_id, cashier_id) REFERENCES users (tenant_id, id),
@@ -511,6 +535,25 @@ CREATE TABLE payments (
 
 CREATE INDEX payments_sale ON payments (sale_id);
 CREATE INDEX payments_pending ON payments (tenant_id, created_at) WHERE status = 'pending';
+
+-- Pagamentos de dívida de clientes (fiado / conta corrente)
+CREATE TABLE customer_payments (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  customer_id uuid NOT NULL,
+  amount      numeric(14,2) NOT NULL CHECK (amount > 0),
+  method      app.payment_method NOT NULL,
+  reference   text,
+  received_by uuid,
+  notes       text,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (tenant_id, id),
+  FOREIGN KEY (tenant_id, customer_id) REFERENCES customers (tenant_id, id),
+  FOREIGN KEY (tenant_id, received_by) REFERENCES users (tenant_id, id)
+);
+
+CREATE INDEX customer_payments_customer
+  ON customer_payments (tenant_id, customer_id, created_at DESC);
 
 -- Idempotência da sincronização offline: um local_id só entra uma vez por tenant.
 CREATE TABLE sale_sync_keys (

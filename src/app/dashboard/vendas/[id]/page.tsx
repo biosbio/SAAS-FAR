@@ -141,8 +141,29 @@ export default async function SaleDetailPage({
             <span>Total</span>
             <span className="tabular-nums">{formatXof(sale.total)}</span>
           </div>
+          {Number(sale.change) > 0 ? (
+            <div className="flex justify-between text-emerald-700">
+              <span>Troco</span>
+              <span className="tabular-nums">{formatXof(sale.change)}</span>
+            </div>
+          ) : null}
         </div>
       </section>
+
+      {sale.doctor_name ? (
+        <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          <h2 className="font-semibold">Receita médica</h2>
+          <p className="mt-1">
+            Prescritor: {sale.doctor_name}
+            {sale.doctor_license ? ` · ${sale.doctor_license}` : ''}
+          </p>
+          {sale.prescription_issued_at ? (
+            <p className="mt-1 text-xs text-amber-800">
+              Emitida em {sale.prescription_issued_at}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">

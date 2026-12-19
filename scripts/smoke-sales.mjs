@@ -137,6 +137,81 @@ async function main() {
   });
   check('stock insuficiente é recusado', tooMuch.status === 409, `status ${tooMuch.status}`);
 
+  console.log('\n[6b] Pagamentos mistos e troco');
+  const mixed = await call('/api/sales', {
+    method: 'POST',
+    body: JSON.stringify({
+      items: [{ productId: product.id, quantity: 1 }],
+      payments: [
+        { method: 'cash', amount: 500 },
+        { method: 'orange_money', amount: 200, reference: 'OM-TESTE-1' },
+      ],
+      change: 350,
+      localId: crypto.randomUUID(),
+    }),
+  });
+  const mixedBody = await mixed.json();
+  check('venda mista aceite', mixed.status === 201, JSON.stringify(mixedBody));
+  check('troco de 350 devolvido', Number(mixedBody.sale?.change) === 350, mixedBody.sale?.change);
+
+  const mixedReceipt = await call(`/dashboard/vendas/${mixedBody.sale?.id}`);
+  const mixedHtml = (await mixedReceipt.text()).replace(/<!-- -->/g, '');
+  check('recibo mostra o troco', mixedHtml.includes('Troco'));
+
+  await call(`/api/sales/${mixedBody.sale?.id}/void`, {
+    method: 'POST',
+    body: JSON.stringify({ reason: 'Limpeza do teste de pagamento misto' }),
+  });
+
+  const tooMuchChange = await call('/api/sales', {
+    method: 'POST',
+    body: JSON.stringify({
+      items: [{ productId: product.id, quantity: 1 }],
+      payments: [{ method: 'orange_money', amount: 700, reference: 'OM-TESTE-2' }],
+      change: 350,
+    }),
+  });
+  check('troco fora do dinheiro é recusado', tooMuchChange.status === 400, `status ${tooMuchChange.status}`);
+
+  console.log('\n[6c] Receita médica');
+  const amox = await (await call('/api/products?q=Amoxicilina&limit=5')).json();
+  const amoxProduct = amox.items?.find((item) => item.requires_prescription);
+  check('produto sujeito a receita existe', Boolean(amoxProduct));
+
+  const noPrescription = await call('/api/sales', {
+    method: 'POST',
+    body: JSON.stringify({
+      items: [{ productId: amoxProduct.id, quantity: 1 }],
+      payments: [{ method: 'cash', amount: 1200 }],
+    }),
+  });
+  check('venda sem receita é recusada', noPrescription.status === 400, `status ${noPrescription.status}`);
+
+  const withPrescription = await call('/api/sales', {
+    method: 'POST',
+    body: JSON.stringify({
+      items: [{ productId: amoxProduct.id, quantity: 1 }],
+      payments: [{ method: 'cash', amount: 1200 }],
+      prescription: {
+        doctorName: 'Dr. Teste Automático',
+        doctorLicense: 'OMB-12345',
+        issuedAt: '2026-11-20',
+      },
+      localId: crypto.randomUUID(),
+    }),
+  });
+  const withPrescriptionBody = await withPrescription.json();
+  check('venda com receita aceite', withPrescription.status === 201, JSON.stringify(withPrescriptionBody));
+
+  const prescriptionReceipt = await call(`/dashboard/vendas/${withPrescriptionBody.sale?.id}`);
+  const prescriptionHtml = (await prescriptionReceipt.text()).replace(/<!-- -->/g, '');
+  check('recibo mostra o prescritor', prescriptionHtml.includes('Dr. Teste Automático'));
+
+  await call(`/api/sales/${withPrescriptionBody.sale?.id}/void`, {
+    method: 'POST',
+    body: JSON.stringify({ reason: 'Limpeza do teste de receita' }),
+  });
+
   console.log('\n[7] Anular');
   const voidResponse = await call(`/api/sales/${saleBody.sale.id}/void`, {
     method: 'POST',

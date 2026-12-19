@@ -31,6 +31,15 @@ const METHODS = [
 
 const DIGITAL = new Set(['orange_money', 'teletaku', 'psi_cedeao']);
 
+type Method = (typeof METHODS)[number]['value'];
+
+type PaymentLine = {
+  id: string;
+  method: Method;
+  amount: string;
+  reference: string;
+};
+
 const XOF = new Intl.NumberFormat('pt-PT', {
   style: 'currency',
   currency: 'XOF',
@@ -43,6 +52,10 @@ function money(value: number): string {
 
 function round2(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+function methodLabel(value: string): string {
+  return METHODS.find((option) => option.value === value)?.label ?? value;
 }
 
 const QUEUE_KEY = 'saasfar.pendingSales.v1';
@@ -88,14 +101,27 @@ export function Pos() {
   const [searching, setSearching] = useState(false);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [discount, setDiscount] = useState('0');
-  const [method, setMethod] = useState<(typeof METHODS)[number]['value']>('cash');
-  const [reference, setReference] = useState('');
+  const [payments, setPayments] = useState<PaymentLine[]>([]);
+  const [payMethod, setPayMethod] = useState<Method>('cash');
+  const [payAmount, setPayAmount] = useState('');
+  const [payReference, setPayReference] = useState('');
+  const [prescription, setPrescription] = useState({
+    doctorName: '',
+    doctorLicense: '',
+    issuedAt: '',
+    notes: '',
+  });
   const [customerQuery, setCustomerQuery] = useState('');
   const [customerResults, setCustomerResults] = useState<Customer[]>([]);
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [done, setDone] = useState<{ id: string; number: string; total: string } | null>(null);
+  const [done, setDone] = useState<{
+    id: string;
+    number: string;
+    total: string;
+    change: string;
+  } | null>(null);
   const [pending, setPending] = useState(0);
   const [online, setOnline] = useState(true);
   const [offlineSale, setOfflineSale] = useState<string | null>(null);
@@ -221,6 +247,60 @@ export function Pos() {
   const total = round2(Math.max(subtotal - discountValue, 0));
   const stockOf = (product: Product) => Number(product.stock);
 
+  const needsPrescription = cart.some((line) => line.requires_prescription);
+
+  const paid = round2(
+    payments.reduce(
+      (sum, payment) => sum + (Number(payment.amount.replace(',', '.')) || 0),
+      0,
+    ),
+  );
+  const cashPaid = round2(
+    payments
+      .filter((payment) => payment.method === 'cash')
+      .reduce(
+        (sum, payment) =>
+          sum + (Number(payment.amount.replace(',', '.')) || 0),
+        0,
+      ),
+  );
+  const change = round2(Math.max(paid - total, 0));
+  const missing = round2(Math.max(total - paid, 0));
+  const hasCredit = payments.some((payment) => payment.method === 'credit');
+
+  function addPayment() {
+    setError(null);
+
+    const raw = payAmount.trim() === '' ? missing : Number(payAmount.replace(',', '.'));
+    const amount = round2(Number.isFinite(raw) ? raw : 0);
+
+    if (amount <= 0) {
+      setError('Indique o valor do pagamento.');
+      return;
+    }
+
+    if (DIGITAL.has(payMethod) && payReference.trim() === '') {
+      setError('Indique a referência do pagamento digital.');
+      return;
+    }
+
+    setPayments((current) => [
+      ...current,
+      {
+        id: crypto.randomUUID(),
+        method: payMethod,
+        amount: String(amount),
+        reference: DIGITAL.has(payMethod) ? payReference.trim() : '',
+      },
+    ]);
+    setPayAmount('');
+    setPayReference('');
+  }
+
+  function removePayment(id: string) {
+    setPayments((current) => current.filter((payment) => payment.id !== id));
+  }
+
   function add(product: Product) {
     setError(null);
     setDone(null);
@@ -277,8 +357,30 @@ export function Pos() {
       return;
     }
 
-    if (DIGITAL.has(method) && reference.trim() === '') {
-      setError('Indique a referência do pagamento digital.');
+    if (payments.length === 0) {
+      setError('Adicione pelo menos um pagamento.');
+      return;
+    }
+
+    if (Math.abs(paid - change - total) > 0.01) {
+      setError(
+        `Faltam ${money(missing)} para completar o total de ${money(total)}.`,
+      );
+      return;
+    }
+
+    if (change > cashPaid + 0.001) {
+      setError('O troco só pode sair da parte paga em dinheiro.');
+      return;
+    }
+
+    if (needsPrescription && prescription.doctorName.trim().length < 3) {
+      setError('Indique o médico prescritor da receita.');
+      return;
+    }
+
+    if (hasCredit && !customer) {
+      setError('O fiado exige um cliente identificado.');
       return;
     }
 
@@ -290,16 +392,25 @@ export function Pos() {
         productId: line.id,
         quantity: line.quantity,
       })),
-      payments: [
-        {
-          method,
-          amount: total,
-          reference: DIGITAL.has(method) ? reference.trim() : null,
-        },
-      ],
+      payments: payments.map((payment) => ({
+        method: payment.method,
+        amount: Number(payment.amount.replace(',', '.')) || 0,
+        reference: DIGITAL.has(payment.method)
+          ? payment.reference.trim()
+          : null,
+      })),
       discount: discountValue,
+      change,
       customerId: customer?.id ?? null,
       localId,
+      prescription: needsPrescription
+        ? {
+            doctorName: prescription.doctorName.trim(),
+            doctorLicense: prescription.doctorLicense.trim() || null,
+            issuedAt: prescription.issuedAt || null,
+            notes: prescription.notes.trim() || null,
+          }
+        : null,
     };
 
     const label = `${cart.length} linha(s) · ${money(total)}`;
@@ -313,7 +424,13 @@ export function Pos() {
 
       const data = (await response.json().catch(() => ({}))) as {
         error?: string;
-        sale?: { id: string; series: string; number: string; total: string };
+        sale?: {
+          id: string;
+          series: string;
+          number: string;
+          total: string;
+          change?: string;
+        };
       };
 
       if (!response.ok || !data.sale) {
@@ -325,12 +442,21 @@ export function Pos() {
         id: data.sale.id,
         number: `${data.sale.series}/${data.sale.number}`,
         total: data.sale.total,
+        change: data.sale.change ?? '0',
       });
       setOfflineSale(null);
       setCart([]);
       setDiscount('0');
-      setReference('');
-      setMethod('cash');
+      setPayments([]);
+      setPayAmount('');
+      setPayReference('');
+      setPayMethod('cash');
+      setPrescription({
+        doctorName: '',
+        doctorLicense: '',
+        issuedAt: '',
+        notes: '',
+      });
     } catch {
       // Sem rede: guarda a venda no dispositivo e sincroniza quando voltar.
       enqueue({ localId, payload, label, createdAt: new Date().toISOString() });
@@ -339,8 +465,16 @@ export function Pos() {
       setDone(null);
       setCart([]);
       setDiscount('0');
-      setReference('');
-      setMethod('cash');
+      setPayments([]);
+      setPayAmount('');
+      setPayReference('');
+      setPayMethod('cash');
+      setPrescription({
+        doctorName: '',
+        doctorLicense: '',
+        issuedAt: '',
+        notes: '',
+      });
     } finally {
       setSubmitting(false);
     }
@@ -389,7 +523,10 @@ export function Pos() {
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
           <p className="font-semibold">Venda {done.number} registada.</p>
           <p className="mt-1">
-            Total {money(Number(done.total))}.{' '}
+            Total {money(Number(done.total))}.
+            {Number(done.change) > 0
+              ? ` Troco ${money(Number(done.change))}.`
+              : ''}{' '}
             <Link
               href={`/dashboard/vendas/${done.id}`}
               className="font-medium underline"
@@ -614,48 +751,179 @@ export function Pos() {
               )}
             </div>
 
-            <div>
-              <label
-                htmlFor="method"
-                className="mb-1 block text-sm font-medium text-slate-700"
-              >
-                Pagamento
-              </label>
-              <select
-                id="method"
-                value={method}
-                onChange={(event) =>
-                  setMethod(
-                    event.target.value as (typeof METHODS)[number]['value'],
-                  )
-                }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
-              >
-                {METHODS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {DIGITAL.has(method) ? (
-              <div>
-                <label
-                  htmlFor="reference"
-                  className="mb-1 block text-sm font-medium text-slate-700"
-                >
-                  Referência
-                </label>
+            {needsPrescription ? (
+              <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
+                <p className="text-sm font-semibold text-amber-900">
+                  Receita médica
+                </p>
+                <p className="text-xs text-amber-800">
+                  A venda inclui medicamentos sujeitos a receita. O registo é
+                  obrigatório.
+                </p>
                 <input
-                  id="reference"
-                  value={reference}
-                  onChange={(event) => setReference(event.target.value)}
-                  placeholder="Código da transação"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+                  value={prescription.doctorName}
+                  onChange={(event) =>
+                    setPrescription((current) => ({
+                      ...current,
+                      doctorName: event.target.value,
+                    }))
+                  }
+                  placeholder="Médico prescritor *"
+                  className="w-full rounded-lg border border-amber-300 px-3 py-2 text-sm outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-100"
+                />
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <input
+                    value={prescription.doctorLicense}
+                    onChange={(event) =>
+                      setPrescription((current) => ({
+                        ...current,
+                        doctorLicense: event.target.value,
+                      }))
+                    }
+                    placeholder="Nº da ordem / licença"
+                    className="w-full rounded-lg border border-amber-300 px-3 py-2 text-sm outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-100"
+                  />
+                  <input
+                    type="date"
+                    value={prescription.issuedAt}
+                    onChange={(event) =>
+                      setPrescription((current) => ({
+                        ...current,
+                        issuedAt: event.target.value,
+                      }))
+                    }
+                    className="w-full rounded-lg border border-amber-300 px-3 py-2 text-sm outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-100"
+                  />
+                </div>
+                <input
+                  value={prescription.notes}
+                  onChange={(event) =>
+                    setPrescription((current) => ({
+                      ...current,
+                      notes: event.target.value,
+                    }))
+                  }
+                  placeholder="Notas da receita (opcional)"
+                  className="w-full rounded-lg border border-amber-300 px-3 py-2 text-sm outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-100"
                 />
               </div>
             ) : null}
+
+            <div className="space-y-2 rounded-lg border border-slate-200 p-3">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-semibold text-slate-700">Pagamento</p>
+                <span className="text-xs text-slate-400">
+                  {payments.length} linha(s)
+                </span>
+              </div>
+
+              {payments.length > 0 ? (
+                <ul className="divide-y divide-slate-100">
+                  {payments.map((payment) => (
+                    <li
+                      key={payment.id}
+                      className="flex items-center justify-between gap-2 py-1.5 text-sm"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate">
+                          {methodLabel(payment.method)}
+                        </span>
+                        {payment.reference ? (
+                          <span className="block truncate text-xs text-slate-400">
+                            {payment.reference}
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="flex items-center gap-2">
+                        <span className="tabular-nums">
+                          {money(Number(payment.amount))}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => removePayment(payment.id)}
+                          className="text-xs font-medium text-slate-400 hover:text-red-600"
+                        >
+                          Remover
+                        </button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-slate-400">
+                  Ainda não há pagamentos.
+                </p>
+              )}
+
+              <div className="grid gap-2 sm:grid-cols-2">
+                <select
+                  value={payMethod}
+                  onChange={(event) =>
+                    setPayMethod(event.target.value as Method)
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+                >
+                  {METHODS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                <div className="flex gap-2">
+                  <input
+                    inputMode="decimal"
+                    value={payAmount}
+                    onChange={(event) => setPayAmount(event.target.value)}
+                    placeholder={missing > 0 ? money(missing) : 'Valor'}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tabular-nums outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setPayAmount(String(missing))}
+                    disabled={missing <= 0}
+                    className="whitespace-nowrap rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+                  >
+                    Resto
+                  </button>
+                </div>
+              </div>
+
+              {DIGITAL.has(payMethod) ? (
+                <input
+                  value={payReference}
+                  onChange={(event) => setPayReference(event.target.value)}
+                  placeholder="Referência da transação"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+                />
+              ) : null}
+
+              <button
+                type="button"
+                onClick={addPayment}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
+              >
+                Adicionar pagamento
+              </button>
+
+              <div className="space-y-1 border-t border-slate-100 pt-2 text-sm">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-600">Pago</span>
+                  <span className="tabular-nums">{money(paid)}</span>
+                </div>
+                {missing > 0 ? (
+                  <div className="flex items-center justify-between text-amber-700">
+                    <span>Falta</span>
+                    <span className="tabular-nums">{money(missing)}</span>
+                  </div>
+                ) : null}
+                {change > 0 ? (
+                  <div className="flex items-center justify-between font-medium text-emerald-700">
+                    <span>Troco</span>
+                    <span className="tabular-nums">{money(change)}</span>
+                  </div>
+                ) : null}
+              </div>
+            </div>
 
             <button
               type="button"

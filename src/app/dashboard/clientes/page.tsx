@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { listCustomers } from '@/lib/customers';
 import { formatDate, formatXof } from '@/lib/format';
@@ -65,6 +66,7 @@ export default async function CustomersPage({
                 </th>
                 <th className="px-4 py-2.5 text-right font-medium">Compras</th>
                 <th className="px-4 py-2.5 text-right font-medium">Total</th>
+                <th className="px-4 py-2.5 text-right font-medium">Dívida</th>
                 <th className="hidden px-4 py-2.5 font-medium md:table-cell">
                   Desde
                 </th>
@@ -73,7 +75,14 @@ export default async function CustomersPage({
             <tbody className="divide-y divide-slate-100">
               {customers.map((customer) => (
                 <tr key={customer.id} className="hover:bg-slate-50">
-                  <td className="px-4 py-2.5 font-medium">{customer.name}</td>
+                  <td className="px-4 py-2.5 font-medium">
+                    <Link
+                      href={`/dashboard/clientes/${customer.id}`}
+                      className="text-brand-700 hover:underline"
+                    >
+                      {customer.name}
+                    </Link>
+                  </td>
                   <td className="hidden px-4 py-2.5 text-slate-600 sm:table-cell">
                     {customer.phone ?? customer.email ?? '—'}
                   </td>
@@ -82,6 +91,17 @@ export default async function CustomersPage({
                   </td>
                   <td className="px-4 py-2.5 text-right font-medium tabular-nums">
                     {formatXof(customer.total_spent)}
+                  </td>
+                  <td
+                    className={
+                      Number(customer.balance) > 0
+                        ? 'px-4 py-2.5 text-right font-medium tabular-nums text-amber-700'
+                        : 'px-4 py-2.5 text-right tabular-nums text-slate-400'
+                    }
+                  >
+                    {Number(customer.balance) > 0
+                      ? formatXof(customer.balance)
+                      : '—'}
                   </td>
                   <td className="hidden px-4 py-2.5 text-slate-500 md:table-cell">
                     {formatDate(customer.created_at)}

@@ -32,8 +32,20 @@ const bodySchema = z.object({
     .max(200),
   payments: z.array(paymentSchema).min(1).max(10),
   discount: z.number().min(0).max(100_000_000).optional(),
+  change: z.number().min(0).max(100_000_000).optional(),
   customerId: idSchema.nullish(),
   localId: z.string().max(120).nullish(),
+  prescription: z
+    .object({
+      doctorName: z.string().trim().min(3).max(120),
+      doctorLicense: z.string().trim().max(60).nullish(),
+      issuedAt: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .nullish(),
+      notes: z.string().trim().max(500).nullish(),
+    })
+    .nullish(),
 });
 
 export async function POST(request: NextRequest) {
@@ -66,8 +78,17 @@ export async function POST(request: NextRequest) {
         reference: payment.reference ?? null,
       })),
       discount: parsed.data.discount,
+      change: parsed.data.change ?? 0,
       customerId: parsed.data.customerId ?? null,
       localId: parsed.data.localId ?? null,
+      prescription: parsed.data.prescription
+        ? {
+            doctorName: parsed.data.prescription.doctorName,
+            doctorLicense: parsed.data.prescription.doctorLicense ?? null,
+            issuedAt: parsed.data.prescription.issuedAt ?? null,
+            notes: parsed.data.prescription.notes ?? null,
+          }
+        : null,
     });
 
     return NextResponse.json({ ok: true, sale }, { status: 201 });

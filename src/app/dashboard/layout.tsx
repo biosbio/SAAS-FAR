@@ -24,6 +24,11 @@ const NAV = [
   },
   { href: '/dashboard/caixa', label: 'Caixa', action: 'cash.close' as const },
   {
+    href: '/dashboard/receitas',
+    label: 'Receitas',
+    action: 'reports.view' as const,
+  },
+  {
     href: '/dashboard/relatorios',
     label: 'Relatórios',
     action: 'reports.view' as const,
