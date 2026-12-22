@@ -5,6 +5,7 @@ import { can } from '@/lib/rbac';
 import { getSale } from '@/lib/sales';
 import { getSession } from '@/lib/session';
 import { getTenantSettings } from '@/lib/settings';
+import { getTenantBranding } from '@/lib/branding';
 import { PrintButton } from './print-button';
 import { VoidForm } from './void-form';
 import { ValidatePaymentButton } from '../../caixa/validate-payment-button';
@@ -46,6 +47,10 @@ export default async function SaleDetailPage({
     session.user.id,
   );
 
+  const branding = await getTenantBranding(
+    session.user.tenantId,
+    session.user.id,
+  ).catch(() => null);
   const { sale, items, payments } = detail;
   const voided = sale.status === 'voided';
 
@@ -72,8 +77,28 @@ export default async function SaleDetailPage({
         </div>
       </div>
 
-      <header className="hidden border-b border-slate-300 pb-3 print:block">
-        <p className="text-lg font-bold">{settings?.name ?? 'Farmácia'}</p>
+      <header
+        className="hidden border-b-2 pb-3 print:block"
+        style={{ borderColor: branding?.palette.shades['600'] }}
+      >
+        <div className="flex items-center gap-3">
+          {branding?.hasLogo ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={`/api/branding/logo?v=${branding.logoVersion ?? 0}`}
+              alt="Logo da farmácia"
+              className="h-12 w-12 object-contain"
+            />
+          ) : (
+            <span
+              className="flex h-10 w-10 items-center justify-center rounded-xl text-sm font-bold text-white"
+              style={{ backgroundColor: branding?.palette.shades['600'] }}
+            >
+              SF
+            </span>
+          )}
+          <p className="text-lg font-bold">{settings?.name ?? 'Farmácia'}</p>
+        </div>
         <p className="text-xs text-slate-600">
           {settings?.legal_name ? `${settings.legal_name} · ` : ''}
           {settings?.nif ? `NIF ${settings.nif} · ` : ''}

@@ -3,6 +3,8 @@ import { redirect } from 'next/navigation';
 import { getSession } from '@/lib/session';
 import { can, roleLabel, type Action } from '@/lib/rbac';
 import { LogoutButton, OfflineStorageGuard } from './logout-button';
+import { getTenantBranding, paletteCssVars } from '@/lib/branding';
+import type { CSSProperties } from 'react';
 
 export const dynamic = 'force-dynamic';
 
@@ -69,8 +71,15 @@ export default async function DashboardLayout({
         { href: '/dashboard/suporte', label: 'Suporte' },
       ];
 
+  const branding = session.user.tenantId
+    ? await getTenantBranding(session.user.tenantId, session.user.id).catch(() => null)
+    : null;
+
   return (
-    <div className="flex min-h-screen flex-col">
+    <div
+      className="flex min-h-screen flex-col"
+      style={branding ? (paletteCssVars(branding.palette) as CSSProperties) : undefined}
+    >
       {/* Liga cópias/fila offline do POS a este utilizador/farmácia e
           apaga as do anterior em caso de troca de conta. */}
       <OfflineStorageGuard
@@ -90,11 +99,22 @@ export default async function DashboardLayout({
       <header className="border-b border-slate-200 bg-white print:hidden">
         <div className="mx-auto flex max-w-6xl items-center gap-4 px-4 py-3">
           <Link href="/dashboard" className="flex items-center gap-2">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-600 text-sm font-bold text-white">
-              SF
-            </span>
+            {branding?.hasLogo ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={`/api/branding/logo?v=${branding.logoVersion ?? 0}`}
+                alt="Logo da farmácia"
+                className="h-9 w-9 rounded-xl object-contain"
+              />
+            ) : (
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-600 text-sm font-bold text-white">
+                SF
+              </span>
+            )}
             <span className="hidden text-sm font-semibold sm:block">
-              SAAS-FAR
+              {branding?.hasLogo
+                ? (session.user.tenantName ?? 'SAAS-FAR')
+                : 'SAAS-FAR'}
             </span>
           </Link>
 

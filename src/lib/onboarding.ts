@@ -491,13 +491,14 @@ export async function getOnboardingChecklist(
     { tenantId, userId },
     async (client) => {
       const { rows } = await client.query<{
-        users: number; products: number; has_logo: boolean;
+        users: number; products: number; has_logo: boolean; has_palette: boolean;
         has_phone: boolean; cash_opened: boolean;
       }>(
         `SELECT
            (SELECT count(*) FROM users WHERE deleted_at IS NULL)::int AS users,
            (SELECT count(*) FROM products WHERE is_active)::int AS products,
            (SELECT logo_asset_id IS NOT NULL FROM tenants WHERE id=$1) AS has_logo,
+           (SELECT palette_id IS NOT NULL FROM tenants WHERE id=$1) AS has_palette,
            (SELECT phone IS NOT NULL AND phone <> '' FROM tenants WHERE id=$1) AS has_phone,
            EXISTS (SELECT 1 FROM cash_sessions) AS cash_opened`,
         [tenantId],
@@ -505,6 +506,7 @@ export async function getOnboardingChecklist(
       const r = rows[0];
       return [
         { key: 'dados', label: 'Confirmar dados da farmácia (telefone, morada, rodapé da fatura)', done: r.has_phone, href: '/dashboard/configuracoes' },
+        { key: 'identidade', label: 'Escolher cor e logo da farmácia (ou manter a identidade SAAS-FAR)', done: r.has_logo || r.has_palette, href: '/dashboard/configuracoes' },
         { key: 'equipa', label: 'Criar utilizadores da equipa (gerente, farmacêutico, técnico)', done: r.users > 1, href: '/dashboard/utilizadores' },
         { key: 'produtos', label: 'Adicionar produtos e stock inicial', done: r.products > 0, href: '/dashboard/produtos' },
         { key: 'caixa', label: 'Abrir a caixa e fazer a primeira venda', done: r.cash_opened, href: '/dashboard/caixa' },

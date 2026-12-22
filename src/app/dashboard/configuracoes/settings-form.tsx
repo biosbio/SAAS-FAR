@@ -33,7 +33,6 @@ export function SettingsForm({ settings }: { settings: Settings }) {
     city: settings.city ?? '',
     region: settings.region ?? '',
     locale: settings.locale,
-    primaryColor: settings.primary_color,
     invoiceFooter: settings.invoice_footer ?? '',
   });
   const [error, setError] = useState<string | null>(null);
@@ -207,25 +206,6 @@ export function SettingsForm({ settings }: { settings: Settings }) {
         </select>
       </div>
 
-      <div>
-        <label htmlFor="color" className="mb-1 block text-sm font-medium text-slate-700">
-          Cor principal
-        </label>
-        <div className="flex items-center gap-2">
-          <input
-            id="color"
-            type="color"
-            value={form.primaryColor}
-            onChange={(event) => update('primaryColor', event.target.value)}
-            className="h-9 w-12 rounded border border-slate-300"
-          />
-          <input
-            value={form.primaryColor}
-            onChange={(event) => update('primaryColor', event.target.value)}
-            className={inputClass}
-          />
-        </div>
-      </div>
 
       <div className="sm:col-span-2">
         <label htmlFor="footer" className="mb-1 block text-sm font-medium text-slate-700">

@@ -110,6 +110,7 @@ CREATE TABLE tenants (
   locale          text NOT NULL DEFAULT 'pt' CHECK (locale IN ('pt', 'en', 'fr')),
   timezone        text NOT NULL DEFAULT 'Africa/Bissau',
   primary_color   text NOT NULL DEFAULT '#0B6E4F',
+  palette_id      text, -- NULL = paleta padrão SAAS-FAR
   invoice_footer  text,
   logo_asset_id   uuid,
   status          app.tenant_status NOT NULL DEFAULT 'trial',
@@ -165,7 +166,7 @@ CREATE TABLE branding_assets (
   tenant_id     uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   kind          app.asset_kind NOT NULL,
   storage_path  text NOT NULL,
-  mime_type     text NOT NULL CHECK (mime_type IN ('image/png', 'image/jpeg', 'image/svg+xml')),
+  mime_type     text NOT NULL CHECK (mime_type IN ('image/png', 'image/jpeg', 'image/webp', 'image/svg+xml')),
   byte_size     integer NOT NULL CHECK (byte_size > 0 AND byte_size <= 2097152),
   width         integer,
   height        integer,
@@ -173,6 +174,7 @@ CREATE TABLE branding_assets (
   version       integer NOT NULL DEFAULT 1 CHECK (version > 0),
   is_current    boolean NOT NULL DEFAULT true,
   exif_stripped boolean NOT NULL DEFAULT false,
+  content       bytea, -- logo guardado na BD (máx. 512 KB na app)
   created_by    uuid,
   created_at    timestamptz NOT NULL DEFAULT now(),
   UNIQUE (tenant_id, kind, version),

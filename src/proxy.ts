@@ -4,6 +4,8 @@ const SESSION_COOKIE = 'saasfar_session';
 
 /** Limite global do corpo dos pedidos de mutação à API (85): 256 KiB. */
 export const MAX_BODY_BYTES = 256 * 1024;
+/** Upload de logo (base64 de até 512 KB) só nesta rota autenticada. */
+export const MAX_LOGO_BODY_BYTES = 800 * 1024;
 
 const MUTATION_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -52,7 +54,7 @@ function sameHost(urlValue: string, host: string): boolean {
  * (chunked) recusa-se: os clientes legítimos (browser fetch com JSON,
  * smokes) declaram sempre o comprimento.
  */
-export function bodyViolation(headers: Headers): {
+export function bodyViolation(headers: Headers, pathname = ''): {
   status: number;
   error: string;
 } | null {
@@ -62,7 +64,8 @@ export function bodyViolation(headers: Headers): {
     if (!Number.isInteger(bytes) || bytes < 0) {
       return { status: 400, error: 'Content-Length inválido.' };
     }
-    if (bytes > MAX_BODY_BYTES) {
+    const limit = pathname === '/api/settings/branding' ? MAX_LOGO_BODY_BYTES : MAX_BODY_BYTES;
+    if (bytes > limit) {
       return {
         status: 413,
         error: 'Pedido demasiado grande.',
@@ -146,7 +149,7 @@ export function proxy(request: NextRequest) {
       if (csrf) {
         return NextResponse.json({ error: csrf }, { status: 403 });
       }
-      const body = bodyViolation(request.headers);
+      const body = bodyViolation(request.headers, pathname);
       if (body) {
         return NextResponse.json(
           { error: body.error },

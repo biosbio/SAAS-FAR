@@ -5,6 +5,8 @@ import { getTenantSettings } from '@/lib/settings';
 import { listSupportRequestsForTenant } from '@/lib/support';
 import { SupportRequests } from './support-requests';
 import { SettingsForm } from './settings-form';
+import { IdentityForm } from './identity-form';
+import { PALETTES, getTenantBranding } from '@/lib/branding';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,6 +24,7 @@ export default async function SettingsPage() {
 
   if (!settings) redirect('/dashboard');
 
+  const branding = await getTenantBranding(session.user.tenantId, session.user.id);
   const supportRequests = await listSupportRequestsForTenant(
     session.user.tenantId,
   );
@@ -36,6 +39,15 @@ export default async function SettingsPage() {
           Estes dados aparecem nos documentos e no painel.
         </p>
       </div>
+
+      <IdentityForm
+        palettes={PALETTES}
+        currentPaletteId={branding.palette.id}
+        paletteChosen={branding.paletteChosen}
+        hasLogo={branding.hasLogo}
+        logoVersion={branding.logoVersion}
+        tenantName={settings.name}
+      />
 
       <SettingsForm settings={settings} />
 
