@@ -80,7 +80,7 @@ export default async function PrescriptionsPage({
             <tbody className="divide-y divide-slate-100">
               {items.map((item) => (
                 <tr key={item.id} className="hover:bg-slate-50">
-                  <td className="px-4 py-2.5 font-medium">{item.doctor_name}</td>
+                  <td className="px-4 py-2.5 font-medium">{item.doctor_name ?? '—'}</td>
                   <td className="hidden px-4 py-2.5 text-slate-500 sm:table-cell">
                     {item.doctor_license ?? '—'}
                   </td>

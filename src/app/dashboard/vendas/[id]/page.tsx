@@ -165,13 +165,22 @@ export default async function SaleDetailPage({
         </div>
       </section>
 
-      {sale.doctor_name ? (
+      {sale.prescription_presentation !== 'not_required' ? (
         <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           <h2 className="font-semibold">Receita médica</h2>
-          <p className="mt-1">
-            Prescritor: {sale.doctor_name}
-            {sale.doctor_license ? ` · ${sale.doctor_license}` : ''}
-          </p>
+          {sale.prescription_presentation === 'not_presented' ? (
+            <p className="mt-1">
+              Vendido sem receita apresentada (cliente indicou o remédio).
+            </p>
+          ) : sale.prescription_presentation === 'photo' ? (
+            <p className="mt-1">Cliente apresentou foto da receita.</p>
+          ) : null}
+          {sale.doctor_name || sale.doctor_license ? (
+            <p className="mt-1">
+              Prescritor: {sale.doctor_name ?? '—'}
+              {sale.doctor_license ? ` · ${sale.doctor_license}` : ''}
+            </p>
+          ) : null}
           {sale.prescription_issued_at ? (
             <p className="mt-1 text-xs text-amber-800">
               Emitida em {sale.prescription_issued_at}

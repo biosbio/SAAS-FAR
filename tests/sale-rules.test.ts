@@ -4,6 +4,7 @@ import {
   maxDiscountPercent,
   validateCredit,
   validateDiscount,
+  prescriptionPresentation,
   validatePrescription,
 } from '../src/lib/sale-rules';
 import { escapeCsvCell } from '../src/lib/csv';
@@ -138,56 +139,59 @@ describe('fiado', () => {
   });
 });
 
-describe('receita médica', () => {
+describe('receita médica opcional', () => {
   const today = '2026-12-19';
 
-  it('exige médico, licença e data de emissão', () => {
-    expect(validatePrescription(null, today)).toMatch(/receita/);
+  it('vende sem receita apresentada (nome/quantidade/miligramas ditos)', () => {
+    expect(validatePrescription(null, today)).toBeNull();
+    expect(validatePrescription(undefined, today)).toBeNull();
+    expect(validatePrescription({}, today)).toBeNull();
     expect(
-      validatePrescription({ doctorName: 'Dr. X' }, today),
-    ).toMatch(/licença/);
-    expect(
-      validatePrescription(
-        { doctorName: 'Dr. X', doctorLicense: 'OMB-1' },
-        today,
-      ),
-    ).toMatch(/data de emissão/);
+      prescriptionPresentation({ needsPrescription: true, prescription: null }),
+    ).toBe('not_presented');
   });
 
-  it('recusa receita futura ou demasiado antiga', () => {
+  it('vende com foto da receita, sem dados', () => {
+    expect(validatePrescription({ photoPresented: true }, today)).toBeNull();
     expect(
-      validatePrescription(
-        {
-          doctorName: 'Dr. X',
-          doctorLicense: 'OMB-1',
-          issuedAt: '2027-01-01',
-        },
-        today,
-      ),
-    ).toMatch(/futura/);
-    expect(
-      validatePrescription(
-        {
-          doctorName: 'Dr. X',
-          doctorLicense: 'OMB-1',
-          issuedAt: '2025-01-01',
-        },
-        today,
-      ),
-    ).toMatch(/antiga/);
+      prescriptionPresentation({
+        needsPrescription: true,
+        prescription: { photoPresented: true },
+      }),
+    ).toBe('photo');
   });
 
-  it('receita completa e recente passa', () => {
+  it('vende com dados completos ou parciais válidos', () => {
     expect(
       validatePrescription(
-        {
-          doctorName: 'Dr. X',
-          doctorLicense: 'OMB-1',
-          issuedAt: '2026-12-01',
-        },
+        { doctorName: 'Dr. X', doctorLicense: 'OMB-1', issuedAt: '2026-12-01' },
         today,
       ),
     ).toBeNull();
+    expect(validatePrescription({ doctorName: 'Dr. X' }, today)).toBeNull();
+    expect(validatePrescription({ issuedAt: '2026-12-01' }, today)).toBeNull();
+    expect(
+      prescriptionPresentation({
+        needsPrescription: true,
+        prescription: { doctorName: 'Dr. X' },
+      }),
+    ).toBe('presented');
+  });
+
+  it('parcial inválido é recusado sem obrigar aos restantes', () => {
+    expect(validatePrescription({ doctorName: 'Dr' }, today)).toMatch(/curto/);
+    expect(validatePrescription({ issuedAt: '2027-01-01' }, today)).toMatch(
+      /futura/,
+    );
+    expect(validatePrescription({ issuedAt: 'não-é-data' }, today)).toMatch(
+      /inválida/,
+    );
+  });
+
+  it('produto sem receita não exige nada', () => {
+    expect(
+      prescriptionPresentation({ needsPrescription: false, prescription: null }),
+    ).toBe('not_required');
   });
 });
 

@@ -82,8 +82,41 @@ export function validateCredit(input: {
   return null;
 }
 
-/** Idade máxima da receita aceite na venda, em dias. */
-export const PRESCRIPTION_MAX_AGE_DAYS = 180;
+/**
+ * Receita OPCIONAL (decisão do dono, 2026-12-22, realidade da Guiné-Bissau):
+ * produto sujeito a receita continua assinalado, mas a venda nunca é
+ * bloqueada por falta de receita — o cliente pode dizer o nome do remédio,
+ * a quantidade e os miligramas exatos sem mostrar receita, ou apresentar
+ * uma foto. Só se valida o que for preenchido; sem dados, a venda conclui
+ * e fica registada como vendida sem receita apresentada (auditoria).
+ */
+export type PrescriptionPresentation =
+  | 'not_required'
+  | 'presented'
+  | 'photo'
+  | 'not_presented';
+
+export function prescriptionPresentation(input: {
+  needsPrescription: boolean;
+  prescription?:
+    | {
+        doctorName?: string | null;
+        doctorLicense?: string | null;
+        issuedAt?: string | null;
+        notes?: string | null;
+        photoPresented?: boolean | null;
+      }
+    | null
+    | undefined;
+}): PrescriptionPresentation {
+  if (!input.needsPrescription) return 'not_required';
+  if (input.prescription?.photoPresented) return 'photo';
+  const p = input.prescription;
+  if (p?.doctorName?.trim() || p?.doctorLicense?.trim() || p?.issuedAt || p?.notes?.trim()) {
+    return 'presented';
+  }
+  return 'not_presented';
+}
 
 export function validatePrescription(
   prescription:
@@ -91,36 +124,30 @@ export function validatePrescription(
         doctorName?: string | null;
         doctorLicense?: string | null;
         issuedAt?: string | null;
+        notes?: string | null;
+        photoPresented?: boolean | null;
       }
     | null
     | undefined,
   today: string,
 ): string | null {
-  if (!prescription?.doctorName || prescription.doctorName.trim().length < 3) {
-    return 'Esta venda inclui medicamentos sujeitos a receita. Indique o médico prescritor.';
+  // Sem receita apresentada (ou só foto) vende na mesma.
+  if (!prescription) return null;
+
+  const doctorName = prescription.doctorName?.trim();
+  if (doctorName && doctorName.length < 3) {
+    return 'Nome do médico prescritor demasiado curto (mínimo 3 caracteres), ou deixe o campo vazio.';
   }
 
-  if (!prescription.doctorLicense || prescription.doctorLicense.trim() === '') {
-    return 'Indique a licença/ordem do médico prescritor da receita.';
-  }
-
-  if (!prescription.issuedAt) {
-    return 'Indique a data de emissão da receita.';
-  }
-
-  if (prescription.issuedAt > today) {
-    return 'A data de emissão da receita não pode ser futura.';
-  }
-
-  const issued = Date.parse(`${prescription.issuedAt}T00:00:00Z`);
-  const now = Date.parse(`${today}T00:00:00Z`);
-  if (Number.isNaN(issued) || Number.isNaN(now)) {
-    return 'Data de emissão da receita inválida.';
-  }
-
-  const ageDays = Math.floor((now - issued) / 86_400_000);
-  if (ageDays > PRESCRIPTION_MAX_AGE_DAYS) {
-    return `Receita demasiado antiga (mais de ${PRESCRIPTION_MAX_AGE_DAYS} dias). Peça uma receita atual.`;
+  if (prescription.issuedAt) {
+    const issued = Date.parse(`${prescription.issuedAt}T00:00:00Z`);
+    const now = Date.parse(`${today}T00:00:00Z`);
+    if (Number.isNaN(issued) || Number.isNaN(now)) {
+      return 'Data de emissão da receita inválida.';
+    }
+    if (prescription.issuedAt > today) {
+      return 'A data de emissão da receita não pode ser futura.';
+    }
   }
 
   return null;

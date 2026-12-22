@@ -12,6 +12,7 @@ import { can } from './rbac';
 import {
   validateCredit,
   validateDiscount,
+  prescriptionPresentation,
   validatePrescription,
 } from './sale-rules';
 
@@ -44,10 +45,12 @@ export type SaleItemInput = {
 };
 
 export type PrescriptionInput = {
-  doctorName: string;
+  doctorName?: string | null;
   doctorLicense?: string | null;
   issuedAt?: string | null;
   notes?: string | null;
+  /** Cliente apresentou foto da receita (sem upload; só a indicação). */
+  photoPresented?: boolean | null;
 };
 
 export type CreateSaleInput = {
@@ -139,10 +142,11 @@ export function salePayloadHash(input: {
     customerId: input.customerId ?? null,
     prescription: input.prescription
       ? {
-          doctorName: input.prescription.doctorName.trim(),
+          doctorName: input.prescription.doctorName?.trim() || null,
           doctorLicense: input.prescription.doctorLicense?.trim() || null,
           issuedAt: input.prescription.issuedAt || null,
           notes: input.prescription.notes?.trim() || null,
+          photoPresented: input.prescription.photoPresented ?? false,
         }
       : null,
   };
@@ -526,18 +530,22 @@ export async function createSale(input: CreateSaleInput): Promise<CreatedSale> {
         (line) => byId.get(line.productId)?.requires_prescription,
       );
 
-      if (needsPrescription) {
-        const todayRow = await client.query<{ today: string }>(
-          'SELECT current_date::text AS today',
-        );
-        const prescriptionError = validatePrescription(
-          input.prescription,
-          todayRow.rows[0].today,
-        );
-        if (prescriptionError) {
-          throw new SaleError(prescriptionError, 400);
-        }
+      // Receita opcional: nunca bloqueia a venda; só valida o que foi
+      // preenchido e regista como foi apresentada (auditoria do dono).
+      const todayRow = await client.query<{ today: string }>(
+        'SELECT current_date::text AS today',
+      );
+      const prescriptionError = validatePrescription(
+        input.prescription,
+        todayRow.rows[0].today,
+      );
+      if (prescriptionError) {
+        throw new SaleError(prescriptionError, 400);
       }
+      const presentation = prescriptionPresentation({
+        needsPrescription,
+        prescription: input.prescription,
+      });
 
       const creditAmount = round2(
         effectivePayments
@@ -602,7 +610,12 @@ export async function createSale(input: CreateSaleInput): Promise<CreatedSale> {
 
       let prescriptionId: string | null = null;
 
-      if (input.prescription?.doctorName?.trim()) {
+      if (
+        input.prescription?.doctorName?.trim() ||
+        input.prescription?.doctorLicense?.trim() ||
+        input.prescription?.issuedAt ||
+        input.prescription?.notes?.trim()
+      ) {
         const prescription = await client.query<{ id: string }>(
           `INSERT INTO prescriptions
              (tenant_id, customer_id, doctor_name, doctor_license, issued_at,
@@ -612,7 +625,7 @@ export async function createSale(input: CreateSaleInput): Promise<CreatedSale> {
           [
             input.tenantId,
             input.customerId ?? null,
-            input.prescription.doctorName.trim(),
+            input.prescription.doctorName?.trim() || null,
             input.prescription.doctorLicense?.trim() || null,
             input.prescription.issuedAt || null,
             input.prescription.notes?.trim() || null,
@@ -630,10 +643,10 @@ export async function createSale(input: CreateSaleInput): Promise<CreatedSale> {
         `INSERT INTO sales
            (tenant_id, series, number, customer_id, cashier_id, status,
             subtotal, discount, discount_reason, total, change_amount,
-            prescription_id, currency, local_id, cash_session_id,
+            prescription_id, prescription_presentation, currency, local_id, cash_session_id,
             terminal_created_at, synced_at)
          VALUES ($1, 'A', $2, $3, $4, 'completed', $5, $6, $7, $8, $9, $10,
-                 'XOF', $11, $12, $13, $14)
+                 $11, 'XOF', $12, $13, $14, $15)
          RETURNING id, created_at`,
         [
           input.tenantId,
@@ -646,6 +659,7 @@ export async function createSale(input: CreateSaleInput): Promise<CreatedSale> {
           total,
           change,
           prescriptionId,
+          presentation,
           input.localId ?? null,
           cashSession.id,
           terminalCreatedAt,
@@ -744,6 +758,7 @@ export async function createSale(input: CreateSaleInput): Promise<CreatedSale> {
           discountReason: input.discountReason?.trim() || null,
           cashSessionId: cashSession.id,
           pendingValidation: pendingValidation.toFixed(2),
+          prescriptionPresentation: presentation,
           payments: effectivePayments.map((payment) => ({
             method: payment.method,
             amount: round2(payment.amount),
@@ -857,6 +872,7 @@ export type SaleDetail = {
     doctor_name: string | null;
     doctor_license: string | null;
     prescription_issued_at: string | null;
+    prescription_presentation: string;
   };
   items: Array<{
     id: string;
@@ -898,7 +914,8 @@ export async function getSale(
               s.void_reason, s.refund_method::text AS refund_method,
               s.refund_reference, s.refund_amount::text AS refund_amount,
               p.doctor_name, p.doctor_license,
-              to_char(p.issued_at, 'YYYY-MM-DD') AS prescription_issued_at
+              to_char(p.issued_at, 'YYYY-MM-DD') AS prescription_issued_at,
+              s.prescription_presentation
          FROM sales s
          LEFT JOIN users u ON u.id = s.cashier_id
          LEFT JOIN customers c ON c.id = s.customer_id

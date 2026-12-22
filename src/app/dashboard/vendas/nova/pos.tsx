@@ -188,6 +188,7 @@ export function Pos() {
     doctorLicense: '',
     issuedAt: '',
     notes: '',
+    photoPresented: false,
   });
   const [customerQuery, setCustomerQuery] = useState('');
   const [customerResults, setCustomerResults] = useState<Customer[]>([]);
@@ -716,6 +717,7 @@ export function Pos() {
       doctorLicense: '',
       issuedAt: '',
       notes: '',
+      photoPresented: false,
     });
   }
 
@@ -775,18 +777,15 @@ export function Pos() {
       return;
     }
 
-    if (needsPrescription && prescription.doctorName.trim().length < 3) {
-      setError('Indique o médico prescritor da receita.');
-      return;
-    }
-
-    if (needsPrescription && prescription.doctorLicense.trim() === '') {
-      setError('Indique a licença/ordem do médico prescritor.');
-      return;
-    }
-
-    if (needsPrescription && !prescription.issuedAt) {
-      setError('Indique a data de emissão da receita.');
+    // Receita opcional: sem receita apresentada a venda conclui na mesma
+    // (fica registado). Só se avisa se o nome preenchido for curto demais.
+    if (
+      prescription.doctorName.trim() &&
+      prescription.doctorName.trim().length < 3
+    ) {
+      setError(
+        'Nome do médico demasiado curto — complete ou deixe o campo vazio.',
+      );
       return;
     }
 
@@ -847,10 +846,11 @@ export function Pos() {
           .sort()[0] ?? null,
       prescription: needsPrescription
         ? {
-            doctorName: prescription.doctorName.trim(),
+            doctorName: prescription.doctorName.trim() || null,
             doctorLicense: prescription.doctorLicense.trim() || null,
             issuedAt: prescription.issuedAt || null,
             notes: prescription.notes.trim() || null,
+            photoPresented: prescription.photoPresented,
           }
         : null,
     };
@@ -903,19 +903,6 @@ export function Pos() {
       if (!identity) {
         setError(
           'Sem internet e sem utilizador identificado neste dispositivo: a venda NÃO foi guardada. Entre outra vez e tente de novo; o carrinho ficou como está.',
-        );
-        return;
-      }
-
-      const stalePrescription = cart.some(
-        (line) =>
-          line.requires_prescription &&
-          line.cacheSavedAt &&
-          cacheAge(line.cacheSavedAt) === 'expired',
-      );
-      if (stalePrescription) {
-        setError(
-          'A cópia do catálogo expirou (mais de 24 horas): medicamentos com receita não podem ser dispensados offline com dados antigos. Ligue à internet para atualizar; o carrinho ficou como está.',
         );
         return;
       }
@@ -1673,11 +1660,14 @@ export function Pos() {
             {needsPrescription ? (
               <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
                 <p className="text-sm font-semibold text-amber-900">
-                  Receita médica
+                  Receita médica (opcional)
                 </p>
                 <p className="text-xs text-amber-800">
-                  A venda inclui medicamentos sujeitos a receita. O registo é
-                  obrigatório.
+                  A venda inclui medicamentos sujeitos a receita. Se o cliente
+                  disser o nome do remédio, a quantidade e os miligramas
+                  exatos, pode vender sem receita — fica registado que foi
+                  sem receita apresentada. Se houver receita ou foto,
+                  registe aqui.
                 </p>
                 <input
                   value={prescription.doctorName}
@@ -1687,7 +1677,7 @@ export function Pos() {
                       doctorName: event.target.value,
                     }))
                   }
-                  placeholder="Médico prescritor *"
+                  placeholder="Médico prescritor (opcional)"
                   className="w-full rounded-lg border border-amber-300 px-3 py-2 text-sm outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-100"
                 />
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -1699,7 +1689,7 @@ export function Pos() {
                         doctorLicense: event.target.value,
                       }))
                     }
-                    placeholder="Nº da ordem / licença *"
+                    placeholder="Nº da ordem / licença (opcional)"
                     className="w-full rounded-lg border border-amber-300 px-3 py-2 text-sm outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-100"
                   />
                   <input
@@ -1725,6 +1715,20 @@ export function Pos() {
                   placeholder="Notas da receita (opcional)"
                   className="w-full rounded-lg border border-amber-300 px-3 py-2 text-sm outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-100"
                 />
+                <label className="flex items-center gap-2 text-sm text-amber-900">
+                  <input
+                    type="checkbox"
+                    checked={prescription.photoPresented}
+                    onChange={(event) =>
+                      setPrescription((current) => ({
+                        ...current,
+                        photoPresented: event.target.checked,
+                      }))
+                    }
+                    className="h-4 w-4 rounded border-amber-300"
+                  />
+                  Cliente apresentou foto da receita
+                </label>
               </div>
             ) : null}
 

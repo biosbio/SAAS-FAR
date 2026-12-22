@@ -458,7 +458,7 @@ CREATE TABLE prescriptions (
   id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id       uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   customer_id     uuid,
-  doctor_name     text NOT NULL CHECK (length(trim(doctor_name)) >= 3),
+  doctor_name     text CHECK (doctor_name IS NULL OR length(trim(doctor_name)) >= 3),
   doctor_license  text,
   issued_at       date,
   notes           text,
@@ -490,6 +490,10 @@ CREATE TABLE sales (
   total                numeric(14,2) NOT NULL DEFAULT 0 CHECK (total >= 0),
   change_amount        numeric(14,2) NOT NULL DEFAULT 0 CHECK (change_amount >= 0),
   prescription_id      uuid,
+  -- Receita opcional (2026-12-22): como foi apresentada nesta venda.
+  prescription_presentation text NOT NULL DEFAULT 'not_required'
+    CHECK (prescription_presentation IN
+      ('not_required', 'presented', 'photo', 'not_presented')),
   currency             char(3) NOT NULL DEFAULT 'XOF',
   invoice_logo_asset_id uuid,
   invoice_logo_path    text,

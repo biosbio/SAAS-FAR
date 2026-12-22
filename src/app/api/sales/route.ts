@@ -41,13 +41,14 @@ const bodySchema = z.object({
   catalogCacheSavedAt: z.string().max(40).nullish(),
   prescription: z
     .object({
-      doctorName: z.string().trim().min(3).max(120),
+      doctorName: z.string().trim().max(120).nullish(),
       doctorLicense: z.string().trim().max(60).nullish(),
       issuedAt: z
         .string()
         .regex(/^\d{4}-\d{2}-\d{2}$/)
         .nullish(),
       notes: z.string().trim().max(500).nullish(),
+      photoPresented: z.boolean().nullish(),
     })
     .nullish(),
 });
@@ -91,10 +92,11 @@ export async function POST(request: NextRequest) {
       creatorUserId: parsed.data.creatorUserId ?? null,
       prescription: parsed.data.prescription
         ? {
-            doctorName: parsed.data.prescription.doctorName,
+            doctorName: parsed.data.prescription.doctorName ?? null,
             doctorLicense: parsed.data.prescription.doctorLicense ?? null,
             issuedAt: parsed.data.prescription.issuedAt ?? null,
             notes: parsed.data.prescription.notes ?? null,
+            photoPresented: parsed.data.prescription.photoPresented ?? false,
           }
         : null,
     });

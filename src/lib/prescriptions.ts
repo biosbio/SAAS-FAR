@@ -2,7 +2,7 @@ import { withTenant } from './db';
 
 export type PrescriptionRow = {
   id: string;
-  doctor_name: string;
+  doctor_name: string | null;
   doctor_license: string | null;
   issued_at: string | null;
   created_at: string;
