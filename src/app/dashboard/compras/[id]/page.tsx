@@ -79,6 +79,7 @@ export default async function PurchaseDetailPage({
                 Validade
               </th>
               <th className="px-4 py-2.5 text-right font-medium">Qtd.</th>
+              <th className="px-4 py-2.5 text-right font-medium">Recebido</th>
               <th className="px-4 py-2.5 text-right font-medium">Custo</th>
               <th className="px-4 py-2.5 text-right font-medium">Total</th>
             </tr>
@@ -97,6 +98,11 @@ export default async function PurchaseDetailPage({
                   {Number(item.quantity)}
                 </td>
                 <td className="px-4 py-2.5 text-right tabular-nums text-slate-600">
+                  {item.received_quantity === null
+                    ? '—'
+                    : Number(item.received_quantity)}
+                </td>
+                <td className="px-4 py-2.5 text-right tabular-nums text-slate-600">
                   {formatXof(item.unit_cost)}
                 </td>
                 <td className="px-4 py-2.5 text-right font-medium tabular-nums">
@@ -113,7 +119,17 @@ export default async function PurchaseDetailPage({
         </div>
       </section>
 
-      {canReceive ? <OrderActions orderId={order.id} /> : null}
+      {canReceive ? (
+        <OrderActions
+          orderId={order.id}
+          items={items.map((item) => ({
+            id: item.id,
+            productName: item.product_name,
+            ordered: Number(item.quantity),
+            alreadyReceived: Number(item.received_quantity ?? 0),
+          }))}
+        />
+      ) : null}
 
       {order.received_at ? (
         <p className="text-xs text-slate-400">

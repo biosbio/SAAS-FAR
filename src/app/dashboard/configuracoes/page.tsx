@@ -2,6 +2,8 @@ import { redirect } from 'next/navigation';
 import { can } from '@/lib/rbac';
 import { getSession } from '@/lib/session';
 import { getTenantSettings } from '@/lib/settings';
+import { listSupportRequestsForTenant } from '@/lib/support';
+import { SupportRequests } from './support-requests';
 import { SettingsForm } from './settings-form';
 
 export const dynamic = 'force-dynamic';
@@ -20,6 +22,10 @@ export default async function SettingsPage() {
 
   if (!settings) redirect('/dashboard');
 
+  const supportRequests = await listSupportRequestsForTenant(
+    session.user.tenantId,
+  );
+
   return (
     <div className="space-y-6">
       <div>
@@ -32,6 +38,19 @@ export default async function SettingsPage() {
       </div>
 
       <SettingsForm settings={settings} />
+
+      <SupportRequests
+        requests={supportRequests.map((request) => ({
+          id: request.id,
+          operatorName: request.operator_name,
+          operatorEmail: request.operator_email,
+          reason: request.reason,
+          status: request.status,
+          requestedMinutes: request.requested_minutes,
+          grantedAt: request.granted_at,
+          expiresAt: request.expires_at,
+        }))}
+      />
     </div>
   );
 }

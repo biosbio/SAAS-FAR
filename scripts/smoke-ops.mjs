@@ -108,7 +108,7 @@ async function main() {
   // O seed deixa uma caixa aberta; fecha-a para o teste ser determinístico.
   await call('/api/cash/close', {
     method: 'POST',
-    body: JSON.stringify({ counted: {}, notes: 'Fecho automático antes do teste' }),
+    body: JSON.stringify({ counted: { cash: 0, orange_money: 0, teletaku: 0, psi_cedeao: 0, card: 0, bank_transfer: 0 }, notes: 'Fecho automático antes do teste' }),
   });
 
   const open = await call('/api/cash/open', { method: 'POST' });
@@ -150,6 +150,18 @@ async function main() {
 
   console.log('\n[5] Utilizadores');
   const email = `teste.${stamp.toLowerCase()}@demo.gw`;
+  // Gestão de utilizadores exige sempre a palavra-passe atual do admin.
+  const semSenha = await call('/api/users', {
+    method: 'POST',
+    body: JSON.stringify({
+      fullName: 'Sem Senha',
+      email: `semsenha.${stamp.toLowerCase()}@demo.gw`,
+      role: 'technician',
+      password: 'Demo!Teste2026',
+    }),
+  });
+  check('criar utilizador sem palavra-passe atual é recusado', semSenha.status === 401, `status ${semSenha.status}`);
+
   const userResponse = await call('/api/users', {
     method: 'POST',
     body: JSON.stringify({
@@ -157,6 +169,7 @@ async function main() {
       email,
       role: 'technician',
       password: 'Demo!Teste2026',
+      currentPassword: 'Demo!Admin2026',
       mfaEnforced: false,
     }),
   });
@@ -171,6 +184,7 @@ async function main() {
       email: `fraco.${stamp.toLowerCase()}@demo.gw`,
       role: 'technician',
       password: '123456',
+      currentPassword: 'Demo!Admin2026',
     }),
   });
   check('palavra-passe fraca recusada', weak.status === 400, `status ${weak.status}`);
@@ -289,6 +303,10 @@ async function main() {
 
   const receive = await call(`/api/purchases/${orderId}/receive`, {
     method: 'POST',
+    body: JSON.stringify({
+      lines: [{ productId, receivedQuantity: 5 }],
+      finalReceipt: true,
+    }),
   });
   const receiveBody = await receive.json();
   check('encomenda recebida', receive.status === 200, JSON.stringify(receiveBody));
@@ -304,6 +322,10 @@ async function main() {
 
   const receiveAgain = await call(`/api/purchases/${orderId}/receive`, {
     method: 'POST',
+    body: JSON.stringify({
+      lines: [{ productId, receivedQuantity: 5 }],
+      finalReceipt: true,
+    }),
   });
   check('não recebe duas vezes', receiveAgain.status === 409, `status ${receiveAgain.status}`);
 
@@ -331,6 +353,23 @@ async function main() {
   console.log('\n[6] Permissões');
   const tech = await login(email, 'Demo!Teste2026');
   check('novo utilizador entra', tech.status === 200, JSON.stringify(tech.body));
+  // Senha definida pelo admin obriga a troca no primeiro acesso (42).
+  check(
+    'troca de senha inicial obrigatória',
+    tech.body?.mustChangePassword === true,
+    JSON.stringify(tech.body),
+  );
+  const changed = await call('/api/auth/password', {
+    method: 'POST',
+    body: JSON.stringify({
+      currentPassword: 'Demo!Teste2026',
+      newPassword: 'Demo!Teste2027',
+    }),
+  });
+  check('utilizador troca a senha inicial', changed.status === 200, `status ${changed.status}`);
+  cookies.clear();
+  const techAgain = await login(email, 'Demo!Teste2027');
+  check('novo utilizador entra com a senha própria', techAgain.status === 200, JSON.stringify(techAgain.body));
 
   const techProduct = await call('/api/products', {
     method: 'POST',
@@ -346,6 +385,16 @@ async function main() {
     body: JSON.stringify({ counted: { cash: 0 } }),
   });
   check('técnico fecha caixa', techClose.status === 200, `status ${techClose.status}`);
+
+  const techCustomers = await (await call('/api/customers?limit=5')).json();
+  check(
+    'lista de clientes do técnico minimizada (sem dívida/notas/limite)',
+    (techCustomers.items ?? []).every(
+      (item) =>
+        !('balance' in item) && !('notes' in item) && !('credit_limit' in item),
+    ),
+    JSON.stringify(techCustomers.items?.[0]),
+  );
 
   const techVoid = await call('/api/sales/00000000-0000-0000-0000-000000000000/void', {
     method: 'POST',
@@ -364,7 +413,7 @@ async function main() {
   const techUsers = await call('/api/users', {
     method: 'POST',
     body: JSON.stringify({
-      fullName: 'Y',
+      fullName: 'YY',
       email: `y.${stamp.toLowerCase()}@demo.gw`,
       role: 'technician',
       password: 'Demo!Teste2026',
@@ -377,13 +426,19 @@ async function main() {
 
   console.log('\n[7] Limpeza');
   await login('admin@demo.gw', 'Demo!Admin2026');
-  const deactivate = await call(`/api/users/${userId}`, {
+  const deactivateSemSenha = await call(`/api/users/${userId}`, {
     method: 'PATCH',
     body: JSON.stringify({ isActive: false }),
   });
+  check('desativar sem palavra-passe atual é recusado', deactivateSemSenha.status === 401, `status ${deactivateSemSenha.status}`);
+
+  const deactivate = await call(`/api/users/${userId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ isActive: false, currentPassword: 'Demo!Admin2026' }),
+  });
   check('conta de teste desativada', deactivate.status === 200, `status ${deactivate.status}`);
 
-  const deactivatedLogin = await login(email, 'Demo!Teste2026');
+  const deactivatedLogin = await login(email, 'Demo!Teste2027');
   check('conta desativada não entra', deactivatedLogin.status === 403, `status ${deactivatedLogin.status}`);
 
   await call('/api/auth/logout', { method: 'POST' });

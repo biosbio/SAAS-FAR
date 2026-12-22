@@ -7,6 +7,7 @@ import { getSession } from '@/lib/session';
 import { getTenantSettings } from '@/lib/settings';
 import { PrintButton } from './print-button';
 import { VoidForm } from './void-form';
+import { ValidatePaymentButton } from '../../caixa/validate-payment-button';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,7 +32,12 @@ export default async function SaleDetailPage({
   if (!session) redirect('/login');
   if (!session.user.tenantId) redirect('/login');
 
-  const detail = await getSale(session.user.tenantId, session.user.id, id);
+  const detail = await getSale(
+    session.user.tenantId,
+    session.user.id,
+    id,
+    session.user.role,
+  );
 
   if (!detail) notFound();
 
@@ -91,6 +97,15 @@ export default async function SaleDetailPage({
         <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
           <p className="font-semibold">Venda anulada</p>
           <p className="mt-1">{sale.void_reason}</p>
+          {sale.refund_amount && Number(sale.refund_amount) > 0 ? (
+            <p className="mt-1">
+              Reembolso registado: {formatXof(sale.refund_amount)}
+              {sale.refund_method
+                ? ` · ${METHOD_LABEL[sale.refund_method] ?? sale.refund_method}`
+                : ''}
+              {sale.refund_reference ? ` · ${sale.refund_reference}` : ''}
+            </p>
+          ) : null}
         </div>
       ) : null}
 
@@ -172,14 +187,61 @@ export default async function SaleDetailPage({
             {payments.map((payment) => (
               <li
                 key={payment.id}
-                className="flex items-center justify-between text-sm"
+                className="flex items-center justify-between gap-2 text-sm"
               >
                 <span className="text-slate-600">
                   {METHOD_LABEL[payment.method] ?? payment.method}
                   {payment.reference ? ` · ${payment.reference}` : ''}
+                  {payment.status === 'pending' ? (
+                    <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                      por validar
+                    </span>
+                  ) : payment.status === 'rejected' ? (
+                    <span className="ml-2 rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800">
+                      rejeitado
+                      {sale.customer_id
+                        ? ' · virou fiado'
+                        : ' · valor por cobrar'}
+                    </span>
+                  ) : payment.confirmed_by_name ? (
+                    <span className="text-xs text-slate-400">
+                      {' '}
+                      · validado por {payment.confirmed_by_name}
+                    </span>
+                  ) : null}
+                  {payment.status === 'rejected' ? (
+                    <span className="block text-xs text-red-700">
+                      {payment.rejected_by_name
+                        ? `Rejeitado por ${payment.rejected_by_name}`
+                        : 'Rejeitado'}
+                      {payment.rejection_reason
+                        ? `: ${payment.rejection_reason}`
+                        : ''}
+                      {sale.customer_id
+                        ? ' — valor por cobrar ao cliente (fiado).'
+                        : ' — valor por cobrar/perda, sinalizado nos Relatórios.'}
+                    </span>
+                  ) : null}
+                  {payment.method === 'credit' && payment.notes ? (
+                    <span className="block text-xs text-slate-400">
+                      {payment.notes}
+                    </span>
+                  ) : null}
                 </span>
-                <span className="font-medium tabular-nums">
-                  {formatXof(payment.amount)}
+                <span className="flex items-center gap-2">
+                  {payment.status === 'pending' &&
+                  !voided &&
+                  can(session.user.role, 'payments.validate') &&
+                  sale.cashier_id !== session.user.id ? (
+                    <ValidatePaymentButton
+                      kind="sale"
+                      ownerId={sale.id}
+                      paymentId={payment.id}
+                    />
+                  ) : null}
+                  <span className="font-medium tabular-nums">
+                    {formatXof(payment.amount)}
+                  </span>
                 </span>
               </li>
             ))}
@@ -190,8 +252,9 @@ export default async function SaleDetailPage({
           <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm print:hidden">
             <h2 className="text-sm font-semibold">Anular venda</h2>
             <p className="mt-1 text-xs text-slate-500">
-              A venda fica registada e o stock é reposto. A operação fica na
-              auditoria.
+              A venda fica registada, o stock é reposto e o reembolso ao
+              cliente sai da caixa aberta. Quem fez a venda não pode
+              anulá-la. A operação fica na auditoria.
             </p>
             <VoidForm saleId={sale.id} />
           </section>

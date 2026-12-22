@@ -1,23 +1,60 @@
-﻿'use client';
+'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  autoSyncEligible,
+  cacheAge,
+  canAuthorizeCredit,
+  canDeleteQueuedSale,
+  canGiveDiscount,
+  canManageQueue,
+  classifySyncStatus,
+  clearQueuedRefusal,
+  clearSessionMarks,
+  enqueueSale,
+  identityStillCurrent,
+  isOwnSale,
+  isQueueItemExpired,
+  makePendingSale,
+  markQueuedRefused,
+  MAX_DISCOUNT_PERCENT,
+  otherUsersQueueCount,
+  purgeInvalidQueueItems,
+  queuedSalePrivilegeIssue,
+  readCatalogCache,
+  readCustomersCache,
+  readGeneration,
+  readIdentity,
+  readLegacyQueue,
+  readQueue,
+  recordQueueDeletion,
+  removeLegacyQueuedSale,
+  removeQueuedSale,
+  sanitizeCachedProduct,
+  searchCachedCustomers,
+  summarizeQueuedSale,
+  wasCreatedThisSession,
+  searchCachedProducts,
+  visibleQueueItems,
+  writeCatalogCache,
+  writeCustomersCache,
+  type CachedCustomer,
+  type CachedProduct,
+  type LegacyPendingSale,
+  type OfflineIdentity,
+  type PendingSale,
+} from '@/lib/offline-search';
 
-type Product = {
-  id: string;
-  sku: string;
-  barcode: string | null;
-  name: string;
-  unit: string;
-  sale_price: string;
-  tax_rate: string;
-  stock: string;
-  requires_prescription: boolean;
+type Product = CachedProduct;
+
+type CartLine = Product & {
+  quantity: number;
+  /** Veio da cópia local e quando essa cópia foi guardada. */
+  cacheSavedAt?: string;
 };
 
-type CartLine = Product & { quantity: number };
-
-type Customer = { id: string; name: string; phone: string | null };
+type Customer = CachedCustomer;
 
 const METHODS = [
   { value: 'cash', label: 'Dinheiro' },
@@ -46,6 +83,13 @@ const XOF = new Intl.NumberFormat('pt-PT', {
   maximumFractionDigits: 0,
 });
 
+const DATE_TIME = new Intl.DateTimeFormat('pt-PT', {
+  day: '2-digit',
+  month: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
 function money(value: number): string {
   return XOF.format(Number.isFinite(value) ? value : 0);
 }
@@ -58,49 +102,83 @@ function methodLabel(value: string): string {
   return METHODS.find((option) => option.value === value)?.label ?? value;
 }
 
-const QUEUE_KEY = 'saasfar.pendingSales.v1';
+function formatWhen(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? iso : DATE_TIME.format(date);
+}
 
-type PendingSale = {
-  localId: string;
-  payload: Record<string, unknown>;
-  label: string;
-  createdAt: string;
-};
+function ageLabel(iso: string): string {
+  const created = Date.parse(iso);
+  if (Number.isNaN(created)) return '';
+  const hours = Math.floor((Date.now() - created) / 3_600_000);
+  if (hours < 1) return 'há menos de 1 hora';
+  if (hours < 24) return `há ${hours} hora(s)`;
+  return `há ${Math.floor(hours / 24)} dia(s)`;
+}
 
-function readQueue(): PendingSale[] {
-  if (typeof window === 'undefined') return [];
+/**
+ * Descarrega catálogo e clientes para pesquisar sem internet. A cópia
+ * fica ligada a este utilizador/farmácia, só com os campos necessários,
+ * e uma sincronização em voo é abandonada se a conta mudar entretanto
+ * (generation token + AbortController) — nunca escreve dados da
+ * farmácia anterior depois do logout/troca de conta.
+ */
+async function syncOfflineCache(
+  identity: OfflineIdentity,
+  signal: AbortSignal,
+): Promise<{ products: number; savedAt: string } | null> {
+  const generation = readGeneration();
+  const stillCurrent = () =>
+    !signal.aborted &&
+    readGeneration() === generation &&
+    readIdentity()?.userId === identity.userId &&
+    readIdentity()?.tenantId === identity.tenantId;
 
-  try {
-    const raw = window.localStorage.getItem(QUEUE_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? (parsed as PendingSale[]) : [];
-  } catch {
-    return [];
+  const products: unknown[] = [];
+  for (let offset = 0; offset < 10000; offset += 200) {
+    const response = await fetch(`/api/products?limit=200&offset=${offset}`, {
+      signal,
+    });
+    if (!response.ok) throw new Error('catalog');
+    const data = (await response.json()) as { items?: unknown[]; total?: number };
+    products.push(...(data.items ?? []));
+    if (products.length >= (data.total ?? products.length)) break;
   }
-}
+  if (!stillCurrent()) return null;
+  const storedProducts = writeCatalogCache(identity, products);
 
-function writeQueue(items: PendingSale[]): void {
-  try {
-    window.localStorage.setItem(QUEUE_KEY, JSON.stringify(items));
-  } catch {
-    // Armazenamento cheio ou bloqueado: a venda fica apenas em memória.
+  const customers: unknown[] = [];
+  let customersComplete = true;
+  for (let offset = 0; offset < 10000; offset += 200) {
+    const response = await fetch(`/api/customers?limit=200&offset=${offset}`, {
+      signal,
+    });
+    if (!response.ok) {
+      customersComplete = false;
+      break;
+    }
+    const data = (await response.json()) as { items?: unknown[] };
+    const page = data.items ?? [];
+    customers.push(...page);
+    if (page.length < 200) break;
   }
-}
+  // Resultado vazio também substitui a cópia antiga (não fica a anterior).
+  if (customersComplete && stillCurrent()) {
+    writeCustomersCache(identity, customers);
+  }
 
-function enqueue(item: PendingSale): void {
-  writeQueue([...readQueue(), item]);
-}
-
-function dequeue(localId: string): void {
-  writeQueue(readQueue().filter((item) => item.localId !== localId));
+  return { products: Math.max(storedProducts, 0), savedAt: new Date().toISOString() };
 }
 
 export function Pos() {
+  const [identity, setIdentity] = useState<OfflineIdentity | null>(null);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Product[]>([]);
   const [searching, setSearching] = useState(false);
+  const [searchNotice, setSearchNotice] = useState<string | null>(null);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [discount, setDiscount] = useState('0');
+  const [discountReason, setDiscountReason] = useState('');
   const [payments, setPayments] = useState<PaymentLine[]>([]);
   const [payMethod, setPayMethod] = useState<Method>('cash');
   const [payAmount, setPayAmount] = useState('');
@@ -114,6 +192,8 @@ export function Pos() {
   const [customerQuery, setCustomerQuery] = useState('');
   const [customerResults, setCustomerResults] = useState<Customer[]>([]);
   const [customer, setCustomer] = useState<Customer | null>(null);
+  const [customerFromCache, setCustomerFromCache] = useState(false);
+  const [customerResultsFromCache, setCustomerResultsFromCache] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState<{
@@ -122,57 +202,221 @@ export function Pos() {
     total: string;
     change: string;
   } | null>(null);
-  const [pending, setPending] = useState(0);
+  const [queueItems, setQueueItems] = useState<PendingSale[]>([]);
+  const [otherCount, setOtherCount] = useState(0);
+  const [legacyItems, setLegacyItems] = useState<LegacyPendingSale[]>([]);
+  const [invalidCount, setInvalidCount] = useState(0);
   const [online, setOnline] = useState(true);
+  const [syncing, setSyncing] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [offlineSale, setOfflineSale] = useState<string | null>(null);
+  const [cacheInfo, setCacheInfo] = useState<{
+    products: number;
+    savedAt: string | null;
+  }>({ products: 0, savedAt: null });
+  const [usingCache, setUsingCache] = useState(false);
+  const [sessionChanged, setSessionChanged] = useState(false);
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const identityRef = useRef<OfflineIdentity | null>(null);
+  const syncingRef = useRef(false);
+  const cacheAbortRef = useRef<AbortController | null>(null);
+  const generationRef = useRef<number | null>(null);
 
-  useEffect(() => {
-    setOnline(navigator.onLine);
-    setPending(readQueue().length);
+  const refreshQueue = useCallback((who: OfflineIdentity | null) => {
+    const { items, invalidCount: invalid } = readQueue();
+    setInvalidCount(invalid);
+    if (!who) {
+      setQueueItems([]);
+      setOtherCount(0);
+      setLegacyItems([]);
+      return items;
+    }
+    setQueueItems(visibleQueueItems(items, who));
+    setOtherCount(otherUsersQueueCount(items, who));
+    setLegacyItems(canManageQueue(who.role) ? readLegacyQueue() : []);
+    return items;
+  }, []);
 
-    const sync = async () => {
-      const items = readQueue();
+  const refreshCacheInfo = useCallback((who: OfflineIdentity | null) => {
+    if (!who) {
+      setCacheInfo({ products: 0, savedAt: null });
+      return;
+    }
+    const cache = readCatalogCache(who);
+    setCacheInfo({
+      products: cache?.items.length ?? 0,
+      savedAt: cache?.savedAt ?? null,
+    });
+  }, []);
 
-      for (const item of items) {
-        try {
-          const response = await fetch('/api/sales', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(item.payload),
-          });
+  /**
+   * A sessão deste dispositivo continua a ser a desta página? Uma aba
+   * antiga (aberta antes de logout/troca de conta noutra aba) tem a
+   * identidade e a geração desatualizadas: para de sincronizar, de
+   * guardar vendas e de submeter em nome de outro.
+   */
+  const sessionStillCurrent = useCallback((): boolean => {
+    const who = identityRef.current;
+    if (!who) return false;
+    const current =
+      identityStillCurrent(who) &&
+      (generationRef.current === null ||
+        readGeneration() === generationRef.current);
+    if (!current) {
+      clearSessionMarks();
+      setSessionChanged(true);
+    }
+    return current;
+  }, []);
 
-          // 2xx: gravada (ou já existia). 4xx: nunca vai passar, descarta.
-          if (response.ok || (response.status >= 400 && response.status < 500)) {
-            dequeue(item.localId);
-          } else {
-            break;
-          }
-        } catch {
-          break;
-        }
+  /** Envia uma venda guardada. Só o criador sincroniza as suas. */
+  const syncOne = useCallback(
+    async (item: PendingSale): Promise<'ok' | 'transient' | 'permanent' | 'skipped'> => {
+      const who = identityRef.current;
+      if (!who || !isOwnSale(item, who)) return 'skipped';
+      // Revalidar identidade/farmácia imediatamente antes de enviar:
+      // quem está com sessão agora tem de ser o criador registado.
+      if (!sessionStillCurrent()) return 'skipped';
+      if (queuedSalePrivilegeIssue(item, who)) return 'skipped';
+      const generation = readGeneration();
+
+      let response: Response;
+      try {
+        response = await fetch('/api/sales', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          // Payload imutável desde a criação: inclui localId, hora
+          // original (terminalCreatedAt) e criador (creatorUserId).
+          body: JSON.stringify(item.payload),
+        });
+      } catch {
+        return 'transient';
       }
 
-      const remaining = readQueue().length;
-      setPending(remaining);
-      if (remaining === 0) setOfflineSale(null);
-    };
+      // Conta mudou durante o envio: não mexer na fila do anterior.
+      if (readGeneration() !== generation || !identityStillCurrent(who)) {
+        setSessionChanged(true);
+        return 'skipped';
+      }
+
+      const outcome = classifySyncStatus(response.status);
+      if (outcome === 'ok') {
+        removeQueuedSale(item.localId);
+        return 'ok';
+      }
+      if (outcome === 'permanent') {
+        const data = (await response.json().catch(() => ({}))) as {
+          error?: string;
+        };
+        markQueuedRefused(
+          item.localId,
+          data.error ?? `Servidor recusou (HTTP ${response.status}).`,
+        );
+        return 'permanent';
+      }
+      // Transitório (401/403/5xx/rede): não é recusa, fica intacta.
+      return 'transient';
+    },
+    [sessionStillCurrent],
+  );
+
+  const syncQueue = useCallback(async () => {
+    const who = identityRef.current;
+    if (!who || syncingRef.current) return;
+    if (!sessionStillCurrent()) return;
+    syncingRef.current = true;
+    setSyncing(true);
+    try {
+      const { items } = readQueue();
+      let transient = false;
+      for (const item of items) {
+        // Só as criadas nesta aba sincronizam sozinhas; herdadas ou
+        // plantadas aguardam confirmação explícita no ecrã.
+        if (!autoSyncEligible(item, who)) continue;
+        if (!sessionStillCurrent()) break;
+        const outcome = await syncOne(item);
+        if (outcome === 'transient') {
+          transient = true;
+          break;
+        }
+        // Recusada fica marcada e a sincronização continua com as
+        // seguintes — uma venda recusada não bloqueia as outras.
+      }
+      setSyncNotice(
+        transient
+          ? 'Sincronização interrompida (sessão expirada ou servidor indisponível). As vendas continuam guardadas; tente outra vez.'
+          : null,
+      );
+      const remaining = refreshQueue(who);
+      if (!remaining.some((item) => isOwnSale(item, who))) {
+        setOfflineSale(null);
+      }
+    } finally {
+      syncingRef.current = false;
+      setSyncing(false);
+    }
+  }, [refreshQueue, sessionStillCurrent, syncOne]);
+
+  const refreshCache = useCallback(async () => {
+    const who = identityRef.current;
+    if (!who || !sessionStillCurrent()) return;
+    cacheAbortRef.current?.abort();
+    const controller = new AbortController();
+    cacheAbortRef.current = controller;
+    try {
+      const result = await syncOfflineCache(who, controller.signal);
+      if (result && identityRef.current?.userId === who.userId) {
+        setCacheInfo({ products: result.products, savedAt: result.savedAt });
+      }
+    } catch {
+      // Sem ligação ou sessão inválida: fica a cópia anterior do mesmo
+      // utilizador, dentro da validade de 24 h.
+    }
+  }, [sessionStillCurrent]);
+
+  useEffect(() => {
+    const who = readIdentity();
+    identityRef.current = who;
+    generationRef.current = readGeneration();
+    setIdentity(who);
+    setOnline(navigator.onLine);
+    refreshQueue(who);
+    refreshCacheInfo(who);
 
     const handleOnline = () => {
       setOnline(true);
-      void sync();
+      void syncQueue();
+      void refreshCache();
     };
     const handleOffline = () => setOnline(false);
 
+    const handleSessionCheck = () => {
+      if (identityRef.current) sessionStillCurrent();
+    };
+
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    // Logout/troca de conta noutra aba muda identidade/geração no
+    // armazenamento: esta aba antiga deteta e para de sincronizar.
+    window.addEventListener('storage', handleSessionCheck);
+    window.addEventListener('focus', handleSessionCheck);
+    document.addEventListener('visibilitychange', handleSessionCheck);
 
-    if (navigator.onLine) void sync();
+    if (navigator.onLine) {
+      void syncQueue();
+      void refreshCache();
+    }
 
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('storage', handleSessionCheck);
+      window.removeEventListener('focus', handleSessionCheck);
+      document.removeEventListener('visibilitychange', handleSessionCheck);
+      cacheAbortRef.current?.abort();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -180,23 +424,77 @@ export function Pos() {
     if (term.length === 0) {
       setResults([]);
       setSearching(false);
+      setSearchNotice(null);
       return;
     }
 
     let cancelled = false;
     setSearching(true);
 
+    const fromCache = () => {
+      const who = identityRef.current;
+      const cache = who ? readCatalogCache(who) : null;
+      if (!cache || cacheAge(cache.savedAt) === 'expired') {
+        setResults([]);
+        setUsingCache(false);
+        setSearchNotice(
+          'Sem internet e a cópia do catálogo neste dispositivo expirou (mais de 24 horas) ou não existe. Ligue à internet para atualizar.',
+        );
+        return;
+      }
+      setResults(searchCachedProducts(cache.items, term));
+      setUsingCache(true);
+      setSearchNotice(
+        cacheAge(cache.savedAt) === 'old'
+          ? `Cópia antiga (guardada ${formatWhen(cache.savedAt)}): preço, stock e receita podem ter mudado. O servidor confirma ao sincronizar.`
+          : null,
+      );
+    };
+
     const timer = setTimeout(async () => {
+      if (!navigator.onLine) {
+        if (!cancelled) {
+          fromCache();
+          setSearching(false);
+        }
+        return;
+      }
       try {
         const response = await fetch(
           `/api/products?q=${encodeURIComponent(term)}&limit=20`,
         );
+        if (!response.ok) {
+          // Erro do servidor/sessão não é falta de internet: não servir
+          // a cópia antiga como se fosse atual.
+          if (!cancelled) {
+            setResults([]);
+            setUsingCache(false);
+            setSearchNotice(
+              response.status === 401 || response.status === 403
+                ? 'Sessão expirada. Entre outra vez para pesquisar produtos.'
+                : 'O servidor não respondeu à pesquisa. Tente outra vez.',
+            );
+          }
+          return;
+        }
         const data = (await response.json().catch(() => ({}))) as {
-          items?: Product[];
+          items?: unknown[];
         };
-        if (!cancelled) setResults(data.items ?? []);
+        if (!cancelled) {
+          setResults(
+            (data.items ?? [])
+              .map(sanitizeCachedProduct)
+              .filter(
+                (product): product is Product =>
+                  product !== null && product.is_active !== false,
+              ),
+          );
+          setUsingCache(false);
+          setSearchNotice(null);
+        }
       } catch {
-        if (!cancelled) setResults([]);
+        // Falha de rede: pesquisa na cópia guardada deste utilizador.
+        if (!cancelled) fromCache();
       } finally {
         if (!cancelled) setSearching(false);
       }
@@ -217,13 +515,46 @@ export function Pos() {
 
     let cancelled = false;
     const timer = setTimeout(async () => {
-      const response = await fetch(
-        `/api/customers?q=${encodeURIComponent(term)}`,
-      );
-      const data = (await response.json().catch(() => ({}))) as {
-        items?: Customer[];
+      const fromCache = () => {
+        const who = identityRef.current;
+        const cache = who ? readCustomersCache(who) : null;
+        if (!cache || cacheAge(cache.savedAt) === 'expired') {
+          setCustomerResults([]);
+          setCustomerResultsFromCache(false);
+          return;
+        }
+        setCustomerResultsFromCache(true);
+        setCustomerResults(searchCachedCustomers(cache.items, term));
       };
-      if (!cancelled) setCustomerResults(data.items ?? []);
+
+      if (!navigator.onLine) {
+        if (!cancelled) fromCache();
+        return;
+      }
+      try {
+        const response = await fetch(
+          `/api/customers?q=${encodeURIComponent(term)}`,
+        );
+        if (!response.ok) {
+          if (!cancelled) setCustomerResults([]);
+          return;
+        }
+        const data = (await response.json().catch(() => ({}))) as {
+          items?: Customer[];
+        };
+        if (!cancelled) {
+          setCustomerResultsFromCache(false);
+          setCustomerResults(
+            (data.items ?? []).map((item) => ({
+              id: item.id,
+              name: item.name,
+              phone: item.phone ?? null,
+            })),
+          );
+        }
+      } catch {
+        if (!cancelled) fromCache();
+      }
     }, 250);
 
     return () => {
@@ -284,6 +615,17 @@ export function Pos() {
       return;
     }
 
+    if (
+      payMethod === 'credit' &&
+      identity &&
+      !canAuthorizeCredit(identity.role)
+    ) {
+      setError(
+        'Este perfil não pode autorizar fiado. Peça a um farmacêutico, gerente ou administrador.',
+      );
+      return;
+    }
+
     setPayments((current) => [
       ...current,
       {
@@ -305,10 +647,19 @@ export function Pos() {
     setError(null);
     setDone(null);
 
+    if (product.is_active === false) {
+      setError(`"${product.name}" está desativado e não pode ser vendido.`);
+      return;
+    }
+
     if (stockOf(product) <= 0) {
       setError(`"${product.name}" está sem stock.`);
       return;
     }
+
+    const cacheSavedAt = usingCache
+      ? (identity ? readCatalogCache(identity)?.savedAt : undefined)
+      : undefined;
 
     setCart((current) => {
       const existing = current.find((line) => line.id === product.id);
@@ -325,7 +676,7 @@ export function Pos() {
         );
       }
 
-      return [...current, { ...product, quantity: 1 }];
+      return [...current, { ...product, quantity: 1, cacheSavedAt }];
     });
 
     setQuery('');
@@ -349,8 +700,34 @@ export function Pos() {
     );
   }
 
+  function clearSaleForm() {
+    setCart([]);
+    setDiscount('0');
+    setDiscountReason('');
+    setPayments([]);
+    setPayAmount('');
+    setPayReference('');
+    setPayMethod('cash');
+    setCustomer(null);
+    setCustomerQuery('');
+    setCustomerFromCache(false);
+    setPrescription({
+      doctorName: '',
+      doctorLicense: '',
+      issuedAt: '',
+      notes: '',
+    });
+  }
+
   async function submit() {
     setError(null);
+
+    if (identity && !sessionStillCurrent()) {
+      setError(
+        'A sessão mudou noutra aba/janela (logout ou outra conta). Esta página já não regista vendas; recarregue a página. O carrinho ficou como está.',
+      );
+      return;
+    }
 
     if (cart.length === 0) {
       setError('Adicione pelo menos um produto.');
@@ -374,8 +751,42 @@ export function Pos() {
       return;
     }
 
+    // Espelho das regras do servidor: quem não pode dar desconto/fiado
+    // também não o deixa guardado offline para sincronizar depois.
+    if (discountValue > 0 && identity && !canGiveDiscount(identity.role)) {
+      setError(
+        'Este perfil não pode dar desconto. Peça a um gerente ou administrador.',
+      );
+      return;
+    }
+
+    if (
+      discountValue > 0 &&
+      discountValue > (subtotal * MAX_DISCOUNT_PERCENT) / 100 + 0.001
+    ) {
+      setError(
+        `Desconto acima do limite deste perfil (${MAX_DISCOUNT_PERCENT}% do subtotal).`,
+      );
+      return;
+    }
+
+    if (discountValue > 0 && discountReason.trim().length < 5) {
+      setError('Indique o motivo do desconto (mínimo 5 caracteres).');
+      return;
+    }
+
     if (needsPrescription && prescription.doctorName.trim().length < 3) {
       setError('Indique o médico prescritor da receita.');
+      return;
+    }
+
+    if (needsPrescription && prescription.doctorLicense.trim() === '') {
+      setError('Indique a licença/ordem do médico prescritor.');
+      return;
+    }
+
+    if (needsPrescription && !prescription.issuedAt) {
+      setError('Indique a data de emissão da receita.');
       return;
     }
 
@@ -384,9 +795,29 @@ export function Pos() {
       return;
     }
 
+    if (hasCredit && identity && !canAuthorizeCredit(identity.role)) {
+      setError(
+        'Este perfil não pode autorizar fiado. Peça a um farmacêutico, gerente ou administrador.',
+      );
+      return;
+    }
+
+    // Cliente vindo da cópia local: confirmar nome+telefone antes de
+    // lançar fiado, para a dívida não ir para a pessoa errada. O
+    // servidor revalida limite e perfil ao registar/sincronizar.
+    if (hasCredit && customer && customerFromCache) {
+      const confirmed = window.confirm(
+        `Confirmar fiado para ${customer.name}` +
+          `${customer.phone ? ` (${customer.phone})` : ''}? ` +
+          'Este cliente veio da cópia guardada neste dispositivo.',
+      );
+      if (!confirmed) return;
+    }
+
     setSubmitting(true);
 
     const localId = crypto.randomUUID();
+    const createdAt = new Date().toISOString();
     const payload = {
       items: cart.map((line) => ({
         productId: line.id,
@@ -400,9 +831,20 @@ export function Pos() {
           : null,
       })),
       discount: discountValue,
+      discountReason: discountValue > 0 ? discountReason.trim() : null,
       change,
       customerId: customer?.id ?? null,
       localId,
+      // Hora original e criador: o servidor atual ignora campos extra;
+      // quando passar a usá-los, a venda offline mantém a sua hora e
+      // quem a fez, mesmo sincronizando mais tarde.
+      terminalCreatedAt: createdAt,
+      creatorUserId: identity?.userId ?? null,
+      catalogCacheSavedAt:
+        cart
+          .map((line) => line.cacheSavedAt)
+          .filter((value): value is string => !!value)
+          .sort()[0] ?? null,
       prescription: needsPrescription
         ? {
             doctorName: prescription.doctorName.trim(),
@@ -434,7 +876,11 @@ export function Pos() {
       };
 
       if (!response.ok || !data.sale) {
-        setError(data.error ?? 'Não foi possível registar a venda.');
+        setError(
+          classifySyncStatus(response.status) === 'transient'
+            ? `Servidor indisponível ou sessão expirada (HTTP ${response.status}). A venda NÃO foi registada; o carrinho ficou como está, tente outra vez.`
+            : (data.error ?? 'Não foi possível registar a venda.'),
+        );
         return;
       }
 
@@ -445,41 +891,200 @@ export function Pos() {
         change: data.sale.change ?? '0',
       });
       setOfflineSale(null);
-      setCart([]);
-      setDiscount('0');
-      setPayments([]);
-      setPayAmount('');
-      setPayReference('');
-      setPayMethod('cash');
-      setPrescription({
-        doctorName: '',
-        doctorLicense: '',
-        issuedAt: '',
-        notes: '',
-      });
+      clearSaleForm();
     } catch {
-      // Sem rede: guarda a venda no dispositivo e sincroniza quando voltar.
-      enqueue({ localId, payload, label, createdAt: new Date().toISOString() });
-      setPending(readQueue().length);
+      // Sem rede: guardar no dispositivo, ligada a quem fez a venda.
+      if (identity && !sessionStillCurrent()) {
+        setError(
+          'A sessão mudou noutra aba/janela enquanto a venda era enviada: a venda NÃO foi guardada nesta conta. Recarregue a página; o carrinho ficou como está.',
+        );
+        return;
+      }
+      if (!identity) {
+        setError(
+          'Sem internet e sem utilizador identificado neste dispositivo: a venda NÃO foi guardada. Entre outra vez e tente de novo; o carrinho ficou como está.',
+        );
+        return;
+      }
+
+      const stalePrescription = cart.some(
+        (line) =>
+          line.requires_prescription &&
+          line.cacheSavedAt &&
+          cacheAge(line.cacheSavedAt) === 'expired',
+      );
+      if (stalePrescription) {
+        setError(
+          'A cópia do catálogo expirou (mais de 24 horas): medicamentos com receita não podem ser dispensados offline com dados antigos. Ligue à internet para atualizar; o carrinho ficou como está.',
+        );
+        return;
+      }
+
+      const item = makePendingSale({
+        identity,
+        localId,
+        createdAt,
+        label,
+        payload,
+      });
+
+      if (!enqueueSale(item)) {
+        // Armazenamento cheio/bloqueado: nunca confirmar guardada.
+        setError(
+          'ATENÇÃO: não foi possível guardar a venda neste dispositivo (armazenamento cheio ou bloqueado). A venda NÃO ficou registada. Não entregue o medicamento nem feche esta página; liberte espaço ou ligue à internet e tente outra vez. O carrinho ficou como está.',
+        );
+        return;
+      }
+
+      refreshQueue(identity);
+      refreshCacheInfo(identity);
       setOfflineSale(`${label} guardada no dispositivo.`);
       setDone(null);
-      setCart([]);
-      setDiscount('0');
-      setPayments([]);
-      setPayAmount('');
-      setPayReference('');
-      setPayMethod('cash');
-      setPrescription({
-        doctorName: '',
-        doctorLicense: '',
-        issuedAt: '',
-        notes: '',
-      });
+      clearSaleForm();
     } finally {
       setSubmitting(false);
     }
   }
 
+  async function retryQueued(item: PendingSale) {
+    if (!identity || !isOwnSale(item, identity)) return;
+    if (!sessionStillCurrent()) return;
+    if (queuedSalePrivilegeIssue(item, identity)) return;
+    // Herdada de outra sessão (ou plantada): nunca sincroniza por este
+    // atalho — abre a confirmação com resumo.
+    if (!wasCreatedThisSession(item)) {
+      setConfirmingId(item.localId);
+      return;
+    }
+    if (isQueueItemExpired(item)) {
+      const confirmed = window.confirm(
+        `Esta venda foi feita em ${formatWhen(item.createdAt)} (${ageLabel(item.createdAt)}), ` +
+          'há mais de 7 dias. Sincronizar agora pode lançá-la fora do dia/caixa original. Continuar?',
+      );
+      if (!confirmed) return;
+    }
+    setSyncing(true);
+    try {
+      if (item.syncError) clearQueuedRefusal(item.localId);
+      const outcome = await syncOne({ ...item, syncError: undefined });
+      setSyncNotice(
+        outcome === 'transient'
+          ? 'Não foi possível sincronizar agora (sessão expirada ou servidor indisponível). A venda continua guardada.'
+          : null,
+      );
+      refreshQueue(identity);
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  async function confirmInheritedAndSync(item: PendingSale) {
+    if (!identity || !isOwnSale(item, identity)) return;
+    if (!sessionStillCurrent()) return;
+    if (queuedSalePrivilegeIssue(item, identity)) return;
+    setSyncing(true);
+    try {
+      if (item.syncError) clearQueuedRefusal(item.localId);
+      const outcome = await syncOne({ ...item, syncError: undefined });
+      setSyncNotice(
+        outcome === 'transient'
+          ? 'Não foi possível sincronizar agora (sessão expirada ou servidor indisponível). A venda continua guardada.'
+          : outcome === 'skipped'
+            ? 'A venda não foi enviada (sessão ou privilégio não confere). Continua guardada.'
+            : null,
+      );
+      if (outcome === 'ok' || outcome === 'permanent') setConfirmingId(null);
+      refreshQueue(identity);
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  function deleteQueued(item: PendingSale) {
+    if (!identity || !canDeleteQueuedSale(item, identity)) return;
+    const reason = window.prompt(
+      `Apagar a venda guardada "${item.label}" de ${formatWhen(item.createdAt)}` +
+        `${item.creatorName ? `, feita por ${item.creatorName}` : ''}? ` +
+        'Ela nunca chegou ao servidor. Indique o motivo (mínimo 5 caracteres):',
+    );
+    if (!reason || reason.trim().length < 5) return;
+    recordQueueDeletion({
+      localId: item.localId,
+      label: item.label,
+      createdAt: item.createdAt,
+      deletedByUserId: identity.userId,
+      deletedByName: identity.fullName,
+      tenantId: identity.tenantId,
+      reason: reason.trim(),
+    });
+    removeQueuedSale(item.localId);
+    refreshQueue(identity);
+  }
+
+  function purgeInvalid() {
+    if (!identity || !canManageQueue(identity.role)) return;
+    const reason = window.prompt(
+      `${invalidCount} registo(s) guardado(s) ilegível(is) ou adulterado(s) ` +
+        'serão apagados deste dispositivo sem sincronizar. Indique o motivo (mínimo 5 caracteres):',
+    );
+    if (!reason || reason.trim().length < 5) return;
+    const purged = purgeInvalidQueueItems();
+    if (purged > 0) {
+      recordQueueDeletion({
+        localId: `invalidos-${Date.now()}`,
+        label: `${purged} registo(s) ilegível(is)/adulterado(s)`,
+        createdAt: '',
+        deletedByUserId: identity.userId,
+        deletedByName: identity.fullName,
+        tenantId: identity.tenantId,
+        reason: reason.trim(),
+      });
+    }
+    refreshQueue(identity);
+  }
+
+  function deleteLegacy(item: LegacyPendingSale) {
+    if (!identity || !canManageQueue(identity.role)) return;
+    const reason = window.prompt(
+      `Apagar a venda antiga sem dono "${item.label}"? Ela nunca chegou ao servidor ` +
+        'e não pode sincronizar. Indique o motivo (mínimo 5 caracteres):',
+    );
+    if (!reason || reason.trim().length < 5) return;
+    recordQueueDeletion({
+      localId: item.localId,
+      label: item.label,
+      createdAt: item.createdAt,
+      deletedByUserId: identity.userId,
+      deletedByName: identity.fullName,
+      tenantId: identity.tenantId,
+      reason: reason.trim(),
+    });
+    removeLegacyQueuedSale(item.localId);
+    refreshQueue(identity);
+  }
+
+  const ownPending = identity
+    ? queueItems.filter((item) => isOwnSale(item, identity)).length
+    : 0;
+  const autoPending = identity
+    ? queueItems.filter((item) => autoSyncEligible(item, identity)).length
+    : 0;
+  const inheritedPending = identity
+    ? queueItems.filter(
+        (item) => isOwnSale(item, identity) && !wasCreatedThisSession(item),
+      ).length
+    : 0;
+  const catalogById = useMemo(() => {
+    const map = new Map<string, string>();
+    if (identity && confirmingId) {
+      for (const product of readCatalogCache(identity)?.items ?? []) {
+        map.set(product.id, product.name);
+      }
+    }
+    return map;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [identity, confirmingId, cacheInfo.savedAt]);
+  const cacheAgeState = cacheInfo.savedAt ? cacheAge(cacheInfo.savedAt) : null;
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -497,16 +1102,289 @@ export function Pos() {
         </Link>
       </div>
 
-      {!online || pending > 0 ? (
+      {sessionChanged ? (
+        <div className="rounded-2xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+          <p className="font-semibold">A sessão mudou noutra aba/janela.</p>
+          <p className="mt-1">
+            Houve logout ou entrada com outra conta/farmácia neste
+            dispositivo. Esta página antiga já não sincroniza nem regista
+            vendas, para nada ser lançado em nome de outro utilizador.
+            Recarregue a página para continuar.
+          </p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="mt-2 rounded-lg border border-red-300 bg-white px-3 py-1 text-xs font-semibold text-red-800 hover:bg-red-100"
+          >
+            Recarregar a página
+          </button>
+        </div>
+      ) : null}
+
+      {!identity ? (
+        <div className="rounded-2xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+          Utilizador não identificado neste dispositivo: vendas offline e
+          cópias locais estão desativadas. Saia e entre outra vez.
+        </div>
+      ) : null}
+
+      {!online || queueItems.length > 0 || otherCount > 0 || legacyItems.length > 0 || invalidCount > 0 ? (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-          <p className="font-semibold">
-            {online ? 'A sincronizar vendas…' : 'Sem ligação à internet'}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-semibold">
+              {online
+                ? syncing
+                  ? 'A sincronizar vendas guardadas…'
+                  : 'Vendas guardadas neste dispositivo'
+                : 'Sem ligação à internet — a pesquisar no catálogo guardado'}
+            </p>
+            {online && autoPending > 0 && !sessionChanged ? (
+              <button
+                type="button"
+                disabled={syncing}
+                onClick={() => void syncQueue()}
+                className="rounded-lg border border-amber-300 bg-white px-3 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+              >
+                Sincronizar agora
+              </button>
+            ) : null}
+          </div>
           <p className="mt-1 text-xs">
-            {pending > 0
-              ? `${pending} venda(s) guardada(s) neste dispositivo. Serão enviadas automaticamente quando a ligação voltar.`
-              : 'As vendas ficam guardadas no dispositivo até a ligação voltar.'}
+            {ownPending > 0
+              ? `${ownPending} venda(s) sua(s) por sincronizar. Só sincronizam com a sua conta; as feitas nesta sessão sincronizam sozinhas quando houver internet.`
+              : 'As vendas feitas sem internet ficam guardadas, ligadas à sua conta, até sincronizar.'}
+            {inheritedPending > 0
+              ? ` ${inheritedPending} venda(s) guardada(s) antes desta sessão: reveja o resumo de cada uma e confirme antes de sincronizar — nunca sincronizam sozinhas.`
+              : ''}
+            {cacheInfo.savedAt
+              ? ` Cópia do catálogo: ${cacheInfo.products} produtos, guardada ${formatWhen(cacheInfo.savedAt)}${cacheAgeState === 'expired' ? ' — EXPIRADA (mais de 24 horas), ligue à internet para atualizar' : cacheAgeState === 'old' ? ' — antiga, ligue à internet para atualizar' : ''}.`
+              : ' Ainda não há cópia do catálogo neste dispositivo.'}
           </p>
+          {syncNotice ? (
+            <p className="mt-2 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs">
+              {syncNotice}
+            </p>
+          ) : null}
+          {otherCount > 0 ? (
+            <p className="mt-2 text-xs">
+              Há {otherCount} venda(s) de outro utilizador desta farmácia
+              por sincronizar neste dispositivo. Só quem as fez as pode
+              sincronizar; um gerente/administrador pode resolver as
+              recusadas.
+            </p>
+          ) : null}
+          {invalidCount > 0 ? (
+            <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+              {invalidCount} registo(s) guardado(s) ilegível(is) ou
+              adulterado(s) neste dispositivo: não serão sincronizados.
+              Avise o gerente/administrador.
+              {identity && canManageQueue(identity.role) ? (
+                <>
+                  {' '}
+                  <button
+                    type="button"
+                    onClick={purgeInvalid}
+                    className="font-semibold text-red-700 hover:underline"
+                  >
+                    Apagar registos ilegíveis com motivo
+                  </button>
+                </>
+              ) : null}
+            </p>
+          ) : null}
+          {queueItems.map((item) => {
+            const own = identity ? isOwnSale(item, identity) : false;
+            const expired = isQueueItemExpired(item);
+            const inherited = own && !wasCreatedThisSession(item);
+            const privilegeIssue =
+              own && identity ? queuedSalePrivilegeIssue(item, identity) : null;
+            const summary = summarizeQueuedSale(item);
+            const confirming = confirmingId === item.localId;
+            return (
+              <div
+                key={item.localId}
+                className={`mt-2 rounded-lg border px-3 py-2 text-xs ${
+                  item.syncError || privilegeIssue
+                    ? 'border-red-200 bg-red-50 text-red-800'
+                    : inherited
+                      ? 'border-amber-300 bg-amber-100 text-amber-900'
+                      : 'border-amber-200 bg-white text-amber-900'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    <strong>{item.label}</strong> · {formatWhen(item.createdAt)}{' '}
+                    ({ageLabel(item.createdAt)})
+                    {!own && item.creatorName
+                      ? ` · feita por ${item.creatorName}`
+                      : ''}
+                    {privilegeIssue
+                      ? ` — ${privilegeIssue}`
+                      : item.syncError
+                        ? ` — recusada pelo servidor: ${item.syncError} Continua guardada; só gerente/administrador a pode apagar, com motivo.`
+                        : expired
+                          ? ' — com mais de 7 dias: não sincroniza automaticamente.'
+                          : inherited
+                            ? ' — guardada antes desta sessão: não sincroniza sozinha; reveja e confirme.'
+                            : ' — a aguardar sincronização.'}
+                  </span>
+                  <span className="flex gap-3">
+                    {own && online && !sessionChanged && !privilegeIssue ? (
+                      inherited ? (
+                        <button
+                          type="button"
+                          disabled={syncing}
+                          onClick={() =>
+                            setConfirmingId(confirming ? null : item.localId)
+                          }
+                          className="font-semibold hover:underline disabled:opacity-50"
+                        >
+                          {confirming ? 'Fechar resumo' : 'Rever e confirmar'}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={syncing}
+                          onClick={() => void retryQueued(item)}
+                          className="font-semibold hover:underline disabled:opacity-50"
+                        >
+                          {item.syncError || expired
+                            ? 'Tentar sincronizar'
+                            : 'Sincronizar'}
+                        </button>
+                      )
+                    ) : null}
+                    {identity && canDeleteQueuedSale(item, identity) ? (
+                      <button
+                        type="button"
+                        onClick={() => deleteQueued(item)}
+                        className="font-semibold text-red-700 hover:underline"
+                      >
+                        Apagar com motivo
+                      </button>
+                    ) : null}
+                  </span>
+                </div>
+                {confirming && inherited ? (
+                  <div className="mt-2 rounded-lg border border-amber-300 bg-white p-3 text-amber-950">
+                    <p className="font-semibold">
+                      Confirmar venda guardada antes de sincronizar
+                    </p>
+                    <p className="mt-1">
+                      Esta venda não foi feita nesta sessão. Confirme que a
+                      reconhece — se não a fez, não sincronize e avise o
+                      gerente/administrador.
+                    </p>
+                    <ul className="mt-2 list-disc space-y-0.5 pl-5">
+                      <li>
+                        Feita em {formatWhen(item.createdAt)} (
+                        {ageLabel(item.createdAt)})
+                        {item.creatorName
+                          ? ` por ${item.creatorName}`
+                          : ' pela sua conta'}
+                        {item.creatorRole
+                          ? ` (papel registado: ${item.creatorRole})`
+                          : ''}
+                        .
+                      </li>
+                      <li>
+                        {summary.lines.length} linha(s), {summary.unitCount}{' '}
+                        unidade(s):{' '}
+                        {summary.lines
+                          .map(
+                            (line) =>
+                              `${line.quantity}× ${catalogById.get(line.productId) ?? `produto ${line.productId.slice(0, 8)}…`}`,
+                          )
+                          .join('; ')}
+                        .
+                      </li>
+                      <li>
+                        Pagamentos: {money(summary.totalPaid)} (
+                        {summary.payments
+                          .map(
+                            (payment) =>
+                              `${methodLabel(payment.method)} ${money(payment.amount)}${payment.reference ? ` ref. ${payment.reference}` : ''}`,
+                          )
+                          .join('; ')}
+                        )
+                        {summary.change > 0
+                          ? `; troco ${money(summary.change)}`
+                          : ''}
+                        .
+                      </li>
+                      {summary.discount > 0 ? (
+                        <li>
+                          <strong>Desconto de {money(summary.discount)}.</strong>
+                        </li>
+                      ) : null}
+                      {summary.hasCredit ? (
+                        <li>
+                          <strong>Tem fiado</strong>
+                          {summary.customerId
+                            ? ` para o cliente ${summary.customerId.slice(0, 8)}…`
+                            : ''}
+                          .
+                        </li>
+                      ) : summary.customerId ? (
+                        <li>Cliente {summary.customerId.slice(0, 8)}…</li>
+                      ) : null}
+                      {summary.hasPrescription ? (
+                        <li>Inclui registo de receita médica.</li>
+                      ) : null}
+                      {expired ? (
+                        <li>
+                          <strong>Com mais de 7 dias:</strong> pode cair fora
+                          do dia/caixa original.
+                        </li>
+                      ) : null}
+                      {item.syncError ? (
+                        <li>Recusada antes pelo servidor: {item.syncError}</li>
+                      ) : null}
+                    </ul>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={syncing || sessionChanged}
+                        onClick={() => void confirmInheritedAndSync(item)}
+                        className="rounded-lg bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                      >
+                        Reconheço esta venda — sincronizar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={syncing}
+                        onClick={() => setConfirmingId(null)}
+                        className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+                      >
+                        Não sincronizar agora
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+          {legacyItems.map((item) => (
+            <div
+              key={item.localId}
+              className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800"
+            >
+              <span>
+                <strong>{item.label}</strong> — venda antiga guardada sem
+                dono identificado
+                {item.createdAt ? ` (${formatWhen(item.createdAt)})` : ''}.
+                Não pode sincronizar; confirme no caixa/stock e apague com
+                motivo.
+              </span>
+              <button
+                type="button"
+                onClick={() => deleteLegacy(item)}
+                className="font-semibold text-red-700 hover:underline"
+              >
+                Apagar com motivo
+              </button>
+            </div>
+          ))}
         </div>
       ) : null}
 
@@ -555,6 +1433,22 @@ export function Pos() {
               placeholder="Ex.: paracetamol, 500 mg, 1234567890123"
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
             />
+            {usingCache ? (
+              <p className="mt-1 text-xs text-amber-700">
+                Sem internet: resultados do catálogo guardado neste
+                dispositivo ({cacheInfo.products} produtos
+                {cacheInfo.savedAt
+                  ? `, guardado ${formatWhen(cacheInfo.savedAt)}`
+                  : ''}
+                ). Preço, stock e receita são confirmados pelo servidor ao
+                sincronizar.
+              </p>
+            ) : null}
+            {searchNotice ? (
+              <p className="mt-1 text-xs font-medium text-amber-800">
+                {searchNotice}
+              </p>
+            ) : null}
 
             {query.trim() !== '' ? (
               <div className="mt-2 max-h-80 overflow-y-auto rounded-lg border border-slate-100">
@@ -690,6 +1584,15 @@ export function Pos() {
               />
             </div>
 
+            {discountValue > 0 ? (
+              <input
+                value={discountReason}
+                onChange={(event) => setDiscountReason(event.target.value)}
+                placeholder="Motivo do desconto (obrigatório)"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+              />
+            ) : null}
+
             <div className="flex items-center justify-between border-t border-slate-100 pt-2 text-base">
               <span className="font-semibold">Total</span>
               <span className="font-semibold tabular-nums">{money(total)}</span>
@@ -705,12 +1608,27 @@ export function Pos() {
 
               {customer ? (
                 <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm">
-                  <span className="min-w-0 truncate">{customer.name}</span>
+                  <span className="min-w-0 truncate">
+                    {customer.name}
+                    {customer.phone ? (
+                      <span className="text-xs text-slate-400">
+                        {' '}
+                        · {customer.phone}
+                      </span>
+                    ) : null}
+                    {customerFromCache ? (
+                      <span className="text-xs font-medium text-amber-700">
+                        {' '}
+                        · da cópia local
+                      </span>
+                    ) : null}
+                  </span>
                   <button
                     type="button"
                     onClick={() => {
                       setCustomer(null);
                       setCustomerQuery('');
+                      setCustomerFromCache(false);
                     }}
                     className="text-xs font-medium text-slate-400 hover:text-red-600"
                   >
@@ -734,6 +1652,7 @@ export function Pos() {
                             type="button"
                             onClick={() => {
                               setCustomer(item);
+                              setCustomerFromCache(customerResultsFromCache);
                               setCustomerResults([]);
                             }}
                             className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-slate-50"
@@ -780,7 +1699,7 @@ export function Pos() {
                         doctorLicense: event.target.value,
                       }))
                     }
-                    placeholder="Nº da ordem / licença"
+                    placeholder="Nº da ordem / licença *"
                     className="w-full rounded-lg border border-amber-300 px-3 py-2 text-sm outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-100"
                   />
                   <input
@@ -928,7 +1847,7 @@ export function Pos() {
             <button
               type="button"
               onClick={submit}
-              disabled={submitting || cart.length === 0}
+              disabled={submitting || cart.length === 0 || sessionChanged}
               className="w-full rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {submitting ? 'A registar…' : `Receber ${money(total)}`}

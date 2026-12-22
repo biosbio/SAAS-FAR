@@ -57,6 +57,25 @@ restic check --read-data-subset=10%
 
 Um backup que nunca foi restaurado não prova que funciona.
 
+### 2.4 Pós-restauro obrigatório (produção)
+
+Restaurar um backup antigo ressuscita sessões revogadas, palavras-passe
+antigas, contas desativadas e acessos de suporte entretanto revogados.
+**Antes de reabrir o tráfego**, com a aplicação parada ou em manutenção:
+
+1. Revogar **todas** as sessões:
+   `UPDATE sessions SET revoked_at = now() WHERE revoked_at IS NULL;`
+2. Revogar acessos de suporte pendentes/aprovados:
+   `UPDATE support_access SET status = 'revoked', revoked_at = now()
+     WHERE status IN ('pending', 'approved');`
+3. Reaplicar tudo o que mudou depois do backup: desativações de contas,
+   resets de palavra-passe/2FA, suspensões/cancelamentos de farmácias e
+   subscrições (conferir com o registo de incidentes/auditoria externa).
+4. Forçar troca de palavra-passe às contas privilegiadas
+   (administradores e suporte) e rodar segredos se o backup pôde ter
+   sido exposto.
+5. Só depois reabrir o tráfego e confirmar login + auditoria.
+
 ## 3. Monitorização e alertas
 
 | Sinal | Limite | Ação |
@@ -74,13 +93,16 @@ alertas do Supabase, e um canal de Telegram/WhatsApp para o responsável.
 
 ## 4. Deploy
 
-1. CI: lint + typecheck + testes + `pnpm audit`.
+1. CI: typecheck + testes + `npm audit --audit-level=high`
+   (`.github/workflows/security.yml`). Segredos/demo: doc 07.
 2. Migrações aplicadas em ambiente de teste, depois em produção (janela curta,
    com backup antes).
 3. Deploy da aplicação (Vercel) com *preview* por pull request.
 4. Verificação pós-deploy: login, abrir POS, criar venda de teste em tenant de
    demonstração, verificar logs.
-5. Rollback: reverter deploy e, se necessário, restaurar backup.
+5. Rollback: reverter deploy e, se necessário, restaurar backup —
+   seguindo obrigatoriamente o pós-restauro da secção 2.4 antes de
+   reabrir o tráfego.
 
 ## 5. Suspensão e cancelamento de farmácia
 

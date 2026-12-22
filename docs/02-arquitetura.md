@@ -68,8 +68,10 @@ pedidos que reutilizam a mesma ligação do pool.
 
 O acesso de suporte é temporário:
 
-1. O admin da farmácia concede acesso (registo em `support_access`, com motivo e
-   prazo).
+1. O operador **pede** acesso (motivo e duração); o pedido fica `pending` e
+   não concede nada. O admin da farmácia aprova ou rejeita em
+   Configurações — só a aprovação inicia a janela temporária. Sem grant
+   aprovado e ativo, a consola de suporte só mostra nome/slug da farmácia.
 2. O backend valida a concessão e só então define `app.tenant_id` para essa
    farmácia, numa sessão marcada como suporte.
 3. Todas as ações ficam em `audit_log` com `actor_role = 'support_operator'`.
@@ -78,10 +80,12 @@ O acesso de suporte é temporário:
 ### 3.3 Trabalhos de sistema
 
 Jobs de manutenção (backups, partições, relatórios agregados) ligam-se com o
-papel `app_service`, que tem `BYPASSRLS`. Esse papel **nunca** é usado para
-servir pedidos de utilizadores.
+login least-privilege `saasfar_service` (herda os privilégios do grupo
+`app_service` e tem `BYPASSRLS` próprio — o atributo não é herdado por
+membership; nunca superutilizador). Esse login **nunca** serve pedidos de
+utilizadores diretamente.
 
-Exceção controlada: o **login** resolve a conta e a sessão com `app_service`
+Exceção controlada: o **login** resolve a conta e a sessão com o pool de serviço
 (antes de existir um tenant), e devolve o pedido ao contexto de tenant assim
 que a sessão é validada.
 
@@ -188,7 +192,15 @@ Nenhum conflito é descartado em silêncio: todos geram registo de auditoria.
 3. Criar projeto Supabase, aplicar esquema, ativar RLS, criar papéis.
 4. Copiar dados com `pg_dump`/`pg_restore` (ou `supabase db push`).
 5. Testar com uma cópia real antes de mudar o DNS da aplicação.
-6. A aplicação só muda a `DATABASE_URL` e as chaves de storage.
+6. A aplicação muda `DATABASE_URL` e `DATABASE_URL_APP` para **dois logins
+   distintos** criados no destino: serviço least-privilege que herda
+   `app_service` com BYPASSRLS próprio, nunca superutilizador — ver
+   `db/10-plataforma.sql` e `docs/07-rotacao-e-deployment.md`) e aplicação
+   que herda
+   apenas `app_user` (sujeita a RLS — a app recusa arrancar se este papel
+   ignorar a RLS). Fora de localhost, ambas as URLs levam
+   `?sslmode=verify-full`. Nunca usar a URL única/superutilizador do
+   fornecedor nos dois pools: isso desliga o isolamento entre farmácias.
 
 O que evita reescrita: SQL padrão, sem extensões exóticas, `tenant_id` desde o
 primeiro dia, e uma camada de repositórios que isola o acesso a dados.

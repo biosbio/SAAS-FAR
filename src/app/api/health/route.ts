@@ -1,32 +1,16 @@
 import { NextResponse } from 'next/server';
-import { servicePool } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 
+/**
+ * Liveness público e mínimo (84): NÃO consulta a base de dados, para um
+ * flood não consumir o pool de serviço partilhado com login/sessões.
+ * Não revela versão nem detalhes. A saúde da BD vê-se nos logs/alertas
+ * do fornecedor, não neste endpoint.
+ */
 export async function GET() {
-  const startedAt = Date.now();
-
-  try {
-    const { rows } = await servicePool().query<{ version: string }>(
-      'SELECT version() AS version',
-    );
-
-    return NextResponse.json({
-      ok: true,
-      db: true,
-      latencyMs: Date.now() - startedAt,
-      engine: rows[0]?.version.split(' ').slice(0, 2).join(' ') ?? null,
-      time: new Date().toISOString(),
-    });
-  } catch {
-    return NextResponse.json(
-      {
-        ok: false,
-        db: false,
-        latencyMs: Date.now() - startedAt,
-        error: 'base de dados indisponível',
-      },
-      { status: 503 },
-    );
-  }
+  return NextResponse.json(
+    { ok: true },
+    { headers: { 'Cache-Control': 'no-store' } },
+  );
 }

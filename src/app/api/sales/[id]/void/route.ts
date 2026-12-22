@@ -8,6 +8,17 @@ export const dynamic = 'force-dynamic';
 
 const bodySchema = z.object({
   reason: z.string().min(5).max(500),
+  refundMethod: z
+    .enum([
+      'cash',
+      'orange_money',
+      'teletaku',
+      'psi_cedeao',
+      'card',
+      'bank_transfer',
+    ])
+    .nullish(),
+  refundReference: z.string().trim().max(120).nullish(),
 });
 
 export async function POST(
@@ -35,14 +46,20 @@ export async function POST(
   }
 
   try {
-    await voidSale(
+    const voided = await voidSale(
       result.session.user.tenantId,
       result.session.user.id,
       id,
       parsed.data.reason,
+      parsed.data.refundMethod
+        ? {
+            method: parsed.data.refundMethod,
+            reference: parsed.data.refundReference ?? null,
+          }
+        : null,
     );
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, ...voided });
   } catch (error) {
     if (error instanceof SaleError) {
       return NextResponse.json({ error: error.message }, { status: error.status });

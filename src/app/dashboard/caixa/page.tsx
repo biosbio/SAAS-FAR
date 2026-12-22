@@ -1,9 +1,14 @@
 import { redirect } from 'next/navigation';
-import { getCashState, listCashSessions } from '@/lib/cash';
+import {
+  getCashState,
+  listCashSessions,
+  listPendingDigitalPayments,
+} from '@/lib/cash';
 import { formatDateTime, formatXof } from '@/lib/format';
 import { can } from '@/lib/rbac';
 import { getSession } from '@/lib/session';
 import { CashPanel } from './cash-panel';
+import { ValidatePaymentButton } from './validate-payment-button';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,9 +19,14 @@ export default async function CashPage() {
   if (!session.user.tenantId) redirect('/login');
   if (!can(session.user.role, 'cash.close')) redirect('/dashboard');
 
-  const [state, history] = await Promise.all([
-    getCashState(session.user.tenantId, session.user.id),
+  const [state, history, pendingPayments] = await Promise.all([
+    getCashState(session.user.tenantId, session.user.id, session.user.role),
     listCashSessions(session.user.tenantId, session.user.id, 10),
+    listPendingDigitalPayments(
+      session.user.tenantId,
+      session.user.id,
+      session.user.role,
+    ),
   ]);
 
   const totalDifference = history.reduce(
@@ -50,8 +60,10 @@ export default async function CashPage() {
             : null
         }
         expected={state.expected}
+        pendingTotal={state.pendingTotal}
         total={state.total}
         salesCount={state.salesCount}
+        blind={state.blind}
       />
 
       <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">

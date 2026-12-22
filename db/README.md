@@ -9,6 +9,13 @@ Esquema PostgreSQL do SAAS-FAR. Aplicado em quatro passos, por esta ordem:
 | `03-rls.sql` | Row Level Security e privilégios |
 | `04-seed.sql` | Dados de demonstração (**só desenvolvimento**) |
 | `05-test-rls.sql` | Testes automáticos de isolamento e imutabilidade |
+| `00-login-app.sql` | Provisiona o login da aplicação com senha gerada (variável psql) |
+| `06-correcoes-criticas.sql` | Migração p/ bases já criadas (limite de fiado, motivo do desconto) |
+| `07-seguranca.sql` | Migração p/ bases já criadas (lockout do MFA) |
+| `08-auditoria.sql` | Migração da auditoria 2026-12-19 (MFA replay, caixa ligada, referências únicas, suporte com aprovação) |
+| `09-segunda-ronda.sql` | 2.ª ronda: pagamento digital de dívida por validar, lançamentos compensatórios de fiado, contagem cega |
+| `10-plataforma.sql` | 2.ª ronda: login de serviço least-privilege (`saasfar_service`), aprovação de suporte travada na BD, auditoria imutável p/ o serviço |
+| `11-rejeitar-pagamento-digital.sql` | Rejeitar digital por validar com motivo: dívida fica, venda com cliente vira fiado, sem cliente valor por cobrar/perda |
 
 ## Aplicar
 
@@ -29,28 +36,58 @@ Manualmente, dentro do contentor:
 psql -U saasfar -d saasfar -v ON_ERROR_STOP=1 -f /db/01-schema.sql
 psql -U saasfar -d saasfar -v ON_ERROR_STOP=1 -f /db/02-partitions.sql
 psql -U saasfar -d saasfar -v ON_ERROR_STOP=1 -f /db/03-rls.sql
-psql -U saasfar -d saasfar -v ON_ERROR_STOP=1 -f /db/04-seed.sql
+psql -U saasfar -d saasfar -v ON_ERROR_STOP=1 -f /db/06-correcoes-criticas.sql
+psql -U saasfar -d saasfar -v ON_ERROR_STOP=1 -f /db/07-seguranca.sql
+psql -U saasfar -d saasfar -v ON_ERROR_STOP=1 -f /db/08-auditoria.sql
+psql -U saasfar -d saasfar -v ON_ERROR_STOP=1 -f /db/09-segunda-ronda.sql
+psql -U saasfar -d saasfar -v ON_ERROR_STOP=1 -f /db/10-plataforma.sql
+psql -U saasfar -d saasfar -v ON_ERROR_STOP=1 -f /db/11-rejeitar-pagamento-digital.sql
+# Seed demo: SÓ desenvolvimento local e SÓ com confirmação explícita.
+# Sem `-v seed_demo=confirmo` o ficheiro recusa correr (mesmo em BD vazia),
+# e recusa também se já houver farmácia/utilizador real.
+# Produção NUNCA corre o seed; remover demo/teste antes de vender (docs/07).
+psql -U saasfar -d saasfar -v ON_ERROR_STOP=1 -v seed_demo=confirmo -f /db/04-seed.sql
 ```
 
 ## Papéis e ligações
 
 | Papel | Uso | RLS |
 |---|---|---|
-| `saasfar` | Dono das tabelas, migrações e manutenção | Ignora (superuser) |
-| `saasfar_app` | **Aplicação** | Sujeito a RLS |
-| `app_user` | Grupo de privilégios da aplicação | Sujeito a RLS |
-| `app_service` | Jobs internos (backups, partições, login) | `BYPASSRLS` |
+| `saasfar` | Dono das tabelas, migrações e manutenção (**fora da app**) | Ignora (superuser) |
+| `saasfar_app` | **Aplicação** (`DATABASE_URL_APP`) | Sujeito a RLS |
+| `saasfar_service` | **Serviço** (`DATABASE_URL`): login, sessões, suporte, jobs | `BYPASSRLS` próprio, nunca superuser |
+| `app_user` | Grupo de privilégios da aplicação (sem LOGIN) | Sujeito a RLS |
+| `app_service` | Grupo de privilégios do serviço (sem LOGIN) | `BYPASSRLS` |
+
+Em PostgreSQL o atributo `BYPASSRLS` **não é herdado** por membership:
+`saasfar_service` herda os privilégios de `app_service` **e** tem o
+atributo próprio (provisionado por `10-plataforma.sql`, sem palavra-passe
+no repositório). A app verifica os dois logins no arranque
+(`src/lib/db.ts`): papel da app que ignore a RLS bloqueia sempre; serviço
+superutilizador/com poderes a mais bloqueia em produção (aviso em dev).
 
 ```
-# aplicação (usar esta)
-postgresql://saasfar_app:saasfar_app_dev@localhost:5433/saasfar
+# aplicação (DATABASE_URL_APP)
+postgresql://saasfar_app:<senha gerada no provisionamento>@localhost:5433/saasfar
 
-# migrações/manutenção
-postgresql://saasfar:saasfar_dev@localhost:5433/saasfar
+# serviço (DATABASE_URL)
+postgresql://saasfar_service:<senha gerada no provisionamento>@localhost:5433/saasfar
+
+# migrações/manutenção (nunca na app)
+postgresql://saasfar:<POSTGRES_PASSWORD do .env>@localhost:5433/saasfar
+```
+
+Definir/rodar a senha do serviço por deployment (gerada, só no `.env` do
+servidor; o mesmo padrão de `00-login-app.sql` para a app):
+
+```bash
+psql -U saasfar -d saasfar -v ON_ERROR_STOP=1 \
+  -v service_password='<senha gerada neste deployment>' \
+  -c "ALTER ROLE saasfar_service PASSWORD :'service_password';"
 ```
 
 > Se a aplicação se ligar como `saasfar`, **a RLS é ignorada**. Em produção, a
-> aplicação usa sempre um papel sem `BYPASSRLS`.
+> aplicação usa sempre um papel sem `BYPASSRLS` e o serviço nunca é o dono.
 
 ## Contexto de tenant
 
@@ -116,6 +153,10 @@ falha. Procedimento:
 O job mensal deve manter o DEFAULT **vazio**.
 
 ## Dados de demonstração
+
+> Só desenvolvimento local, só com `-v seed_demo=confirmo` (ver acima).
+> Produção nunca corre o seed e remover estas contas/dados é passo
+> obrigatório antes de vender — procedimento em `docs/07-rotacao-e-deployment.md`.
 
 | E-mail | Palavra-passe | Perfil |
 |---|---|---|

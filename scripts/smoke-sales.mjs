@@ -57,9 +57,9 @@ async function main() {
   console.log('\n[1] Entrar');
   const login = await call('/api/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ email: 'admin@demo.gw', password: 'Demo!Admin2026' }),
+    body: JSON.stringify({ email: 'farmaceutico@demo.gw', password: 'Demo!Farmacia2026' }),
   });
-  check('login do administrador', login.status === 200);
+  check('login do farmacêutico', login.status === 200);
 
   console.log('\n[2] Catálogo');
   const productsResponse = await call('/api/products?q=Paracetamol');
@@ -153,10 +153,17 @@ async function main() {
   const mixedBody = await mixed.json();
   check('venda mista aceite', mixed.status === 201, JSON.stringify(mixedBody));
   check('troco de 350 devolvido', Number(mixedBody.sale?.change) === 350, mixedBody.sale?.change);
+  // Digital não é auto-confirmado pelo vendedor: fica por validar.
+  check(
+    'digital por validar (200)',
+    Number(mixedBody.sale?.pendingValidation) === 200,
+    JSON.stringify(mixedBody.sale),
+  );
 
   const mixedReceipt = await call(`/dashboard/vendas/${mixedBody.sale?.id}`);
   const mixedHtml = (await mixedReceipt.text()).replace(/<!-- -->/g, '');
   check('recibo mostra o troco', mixedHtml.includes('Troco'));
+  check('recibo mostra digital por validar', mixedHtml.includes('por validar'));
 
   await call(`/api/sales/${mixedBody.sale?.id}/void`, {
     method: 'POST',
@@ -213,18 +220,39 @@ async function main() {
   });
 
   console.log('\n[7] Anular');
+  // Separação de funções: quem vendeu não anula; entra o administrador.
+  const ownVoid = await call(`/api/sales/${saleBody.sale.id}/void`, {
+    method: 'POST',
+    body: JSON.stringify({ reason: 'Tentativa de anular a própria venda' }),
+  });
+  check('anular a própria venda recusado', ownVoid.status === 403, `status ${ownVoid.status}`);
+  await call('/api/auth/logout', { method: 'POST' });
+  cookies.clear();
+  const adminLogin = await call('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'admin@demo.gw', password: 'Demo!Admin2026' }),
+  });
+  check('login do administrador para anular', adminLogin.status === 200);
+  await call('/api/cash/open', { method: 'POST' });
   const voidResponse = await call(`/api/sales/${saleBody.sale.id}/void`, {
     method: 'POST',
-    body: JSON.stringify({ reason: 'Teste automático de anulação' }),
+    body: JSON.stringify({
+      reason: 'Teste automático de anulação',
+      refundMethod: 'cash',
+    }),
   });
   check('anulação aceite', voidResponse.status === 200);
 
   const afterVoid = await stockOf(product.id);
-  check('stock reposto', afterVoid === before, `${afterSale} → ${afterVoid} (esperado ${before})`);
+  // A venda mista de 6b consumiu 1 unidade que continua vendida.
+  check('stock reposto', afterVoid === before - 1, `${afterSale} → ${afterVoid} (esperado ${before - 1})`);
 
   const voidAgain = await call(`/api/sales/${saleBody.sale.id}/void`, {
     method: 'POST',
-    body: JSON.stringify({ reason: 'Segunda anulação de teste' }),
+    body: JSON.stringify({
+      reason: 'Segunda anulação de teste',
+      refundMethod: 'cash',
+    }),
   });
   check('segunda anulação recusada', voidAgain.status === 409, `status ${voidAgain.status}`);
 

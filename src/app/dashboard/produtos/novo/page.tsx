@@ -11,7 +11,8 @@ export default async function NewProductPage() {
 
   if (!session) redirect('/login');
   if (!session.user.tenantId) redirect('/login');
-  if (!can(session.user.role, 'stock.manage')) redirect('/dashboard/produtos');
+  // Criar produto define preço/receita: só administrador (products.price).
+  if (!can(session.user.role, 'products.price')) redirect('/dashboard/produtos');
 
   const categories = await listCategories(
     session.user.tenantId,

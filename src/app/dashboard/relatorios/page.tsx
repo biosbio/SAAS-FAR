@@ -1,5 +1,15 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { formatDate, formatNumber, formatXof } from '@/lib/format';
+import {
+  formatDate,
+  formatDateTime,
+  formatNumber,
+  formatXof,
+} from '@/lib/format';
+import {
+  listPendingDigitalPayments,
+  listUncollectedRejectedPayments,
+} from '@/lib/cash';
 import { getReports } from '@/lib/reports';
 import { can } from '@/lib/rbac';
 import { getSession } from '@/lib/session';
@@ -23,7 +33,41 @@ export default async function ReportsPage() {
   if (!session.user.tenantId) redirect('/login');
   if (!can(session.user.role, 'reports.view')) redirect('/dashboard');
 
-  const data = await getReports(session.user.tenantId, session.user.id);
+  const [data, pendingPayments, uncollected] = await Promise.all([
+    getReports(session.user.tenantId, session.user.id),
+    listPendingDigitalPayments(
+      session.user.tenantId,
+      session.user.id,
+      session.user.role,
+      200,
+    ),
+    listUncollectedRejectedPayments(
+      session.user.tenantId,
+      session.user.id,
+      session.user.role,
+      200,
+    ),
+  ]);
+  const uncollectedTotal = uncollected.reduce(
+    (sum, payment) => sum + Number(payment.amount),
+    0,
+  );
+  const pendingTotal = pendingPayments.reduce(
+    (sum, payment) => sum + Number(payment.amount),
+    0,
+  );
+
+  if (data.tier === 'nenhum') {
+    return (
+      <div className="space-y-6">
+        <h1 className="text-xl font-semibold tracking-tight">Relatórios</h1>
+        <p className="rounded-2xl border border-slate-200 bg-white px-4 py-8 text-center text-sm text-slate-500 shadow-sm">
+          O plano atual não inclui relatórios nem exportações. Contacte o
+          suporte para mudar de plano.
+        </p>
+      </div>
+    );
+  }
   const max = Math.max(...data.daily.map((point) => Number(point.total)), 1);
 
   return (
@@ -85,6 +129,62 @@ export default async function ReportsPage() {
           Ficheiros CSV (abrem no Excel). Sem datas, exporta os últimos 30 dias.
         </p>
       </form>
+
+      {pendingPayments.length > 0 ? (
+        <p className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <strong>{formatXof(pendingTotal)}</strong> em{' '}
+          {pendingPayments.length} pagamento(s) digital(is) por validar —
+          fora do confirmado da caixa até outro utilizador com permissão
+          confirmar as referências (ver Caixa).
+        </p>
+      ) : null}
+
+      {uncollected.length > 0 ? (
+        <section className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
+          <h2 className="font-semibold">
+            Valores por cobrar/perda: {formatXof(uncollectedTotal)} em{' '}
+            {uncollected.length} pagamento(s) digital(is) rejeitado(s) de
+            vendas sem cliente
+          </h2>
+          <p className="mt-1 text-xs text-red-800">
+            O dinheiro nunca entrou e não há cliente a quem cobrar fiado.
+            Fica sinalizado até ser resolvido (p.ex. anular a venda).
+          </p>
+          <ul className="mt-3 divide-y divide-red-100">
+            {uncollected.map((payment) => (
+              <li
+                key={payment.payment_id}
+                className="flex items-center justify-between gap-3 py-2"
+              >
+                <div className="min-w-0">
+                  <Link
+                    href={`/dashboard/vendas/${payment.sale_id}`}
+                    className="font-medium hover:underline"
+                  >
+                    Venda {payment.sale_number}
+                  </Link>
+                  <p className="truncate text-xs text-red-800">
+                    {METHOD_LABEL[payment.method] ?? payment.method}
+                    {payment.reference ? ` · ${payment.reference}` : ''}
+                    {payment.rejected_at
+                      ? ` · rejeitado em ${formatDateTime(payment.rejected_at)}`
+                      : ''}
+                    {payment.rejected_by_name
+                      ? ` por ${payment.rejected_by_name}`
+                      : ''}
+                    {payment.rejection_reason
+                      ? `: ${payment.rejection_reason}`
+                      : ''}
+                  </p>
+                </div>
+                <span className="font-semibold tabular-nums">
+                  {formatXof(payment.amount)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <section className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -156,6 +256,12 @@ export default async function ReportsPage() {
         </div>
       </section>
 
+      {data.tier === 'basico' ? (
+        <p className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-500 shadow-sm">
+          Plano com relatórios básicos. Mais vendidos e meios de pagamento
+          fazem parte dos relatórios completos (plano Profissional/Rede).
+        </p>
+      ) : (
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
           <header className="border-b border-slate-100 px-4 py-3">
@@ -219,6 +325,7 @@ export default async function ReportsPage() {
           )}
         </section>
       </div>
+      )}
     </div>
   );
 }

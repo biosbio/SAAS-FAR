@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { listBatches } from '@/lib/catalog';
 import { formatDate, formatNumber, formatXof } from '@/lib/format';
+import { can } from '@/lib/rbac';
 import { getSession } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
@@ -15,6 +16,8 @@ export default async function StockPage({
 
   if (!session) redirect('/login');
   if (!session.user.tenantId) redirect('/login');
+  // Lotes e custos só com stock.manage (61).
+  if (!can(session.user.role, 'stock.manage')) redirect('/dashboard');
 
   const params = await searchParams;
   const days = params.exp === '0' ? null : Number(params.exp ?? 90);
@@ -22,7 +25,7 @@ export default async function StockPage({
   const batches = await listBatches(
     session.user.tenantId,
     session.user.id,
-    { expiringDays: days ?? undefined, limit: 200 },
+    { expiringDays: days ?? undefined, limit: 200, role: session.user.role },
   );
 
   const today = new Date();

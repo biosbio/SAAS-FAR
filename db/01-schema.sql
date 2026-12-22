@@ -24,7 +24,9 @@ CREATE SCHEMA IF NOT EXISTS app;
 -- Papéis
 --   app_user    -> usado pela aplicação, sujeito a RLS
 --   app_service -> trabalhos internos (BYPASSRLS), nunca serve pedidos
---   saasfar_app -> login de desenvolvimento que herda app_user
+-- O login da aplicação (saasfar_app) é provisionado por deployment com
+-- segredo gerado (db/00-login-app.sql) — nunca com senha conhecida do repo:
+-- quem liga direto ao Postgres declara o tenant e furaria a RLS.
 -- -----------------------------------------------------------------------------
 DO $$
 BEGIN
@@ -36,13 +38,9 @@ BEGIN
     EXECUTE 'CREATE ROLE app_service NOLOGIN BYPASSRLS';
   END IF;
 
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'saasfar_app') THEN
-    EXECUTE 'CREATE ROLE saasfar_app LOGIN PASSWORD ''saasfar_app_dev''';
-  END IF;
 END $$;
 
-GRANT app_user TO saasfar_app;
-GRANT USAGE ON SCHEMA public, app TO app_user, saasfar_app, app_service;
+GRANT USAGE ON SCHEMA public, app TO app_user, app_service;
 
 -- -----------------------------------------------------------------------------
 -- Contexto por transação (definido pela aplicação com SET LOCAL)
@@ -134,8 +132,15 @@ CREATE TABLE users (
   mfa_secret_enc     text,
   mfa_enabled        boolean NOT NULL DEFAULT false,
   mfa_enforced       boolean NOT NULL DEFAULT false,
+  -- Quando o fator foi ativado: sessão "verificada" anterior a isto
+  -- não conta como verificada (corrida login×enrollment).
+  mfa_enabled_at     timestamptz,
   failed_attempts    integer NOT NULL DEFAULT 0 CHECK (failed_attempts >= 0),
   locked_until       timestamptz,
+  mfa_failed_attempts integer NOT NULL DEFAULT 0 CHECK (mfa_failed_attempts >= 0),
+  mfa_locked_until   timestamptz,
+  totp_last_counter  bigint,
+  must_change_password boolean NOT NULL DEFAULT false,
   password_changed_at timestamptz,
   last_login_at      timestamptz,
   created_at         timestamptz NOT NULL DEFAULT now(),
@@ -220,17 +225,32 @@ CREATE TABLE sessions (
 CREATE INDEX sessions_user_live ON sessions (user_id) WHERE revoked_at IS NULL;
 CREATE INDEX sessions_expiry ON sessions (expires_at) WHERE revoked_at IS NULL;
 
+-- Tentativas de autenticação por reserva atómica (login/mfa/reauth):
+-- a linha nasce 'pending' antes da verificação e resolve para
+-- success/failure/consumed/blocked. O bucket (conta+IP) é a unidade
+-- de bloqueio; 'blocked' não conta para o bucket (não renova).
 CREATE TABLE login_attempts (
   id           bigserial PRIMARY KEY,
   email        citext NOT NULL,
   ip           inet,
   success      boolean NOT NULL,
   reason       text,
-  attempted_at timestamptz NOT NULL DEFAULT now()
+  attempted_at timestamptz NOT NULL DEFAULT now(),
+  kind         text NOT NULL DEFAULT 'login'
+               CHECK (kind IN ('login', 'mfa', 'reauth')),
+  user_id      uuid REFERENCES users(id) ON DELETE SET NULL,
+  bucket_key   text,
+  state        text NOT NULL DEFAULT 'failure'
+               CHECK (state IN ('pending', 'success', 'failure',
+                                'consumed', 'blocked')),
+  resolved_at  timestamptz
 );
 
 CREATE INDEX login_attempts_email_time ON login_attempts (email, attempted_at DESC);
 CREATE INDEX login_attempts_ip_time ON login_attempts (ip, attempted_at DESC);
+CREATE INDEX login_attempts_bucket_time ON login_attempts (bucket_key, attempted_at DESC);
+CREATE INDEX login_attempts_kind_time ON login_attempts (kind, attempted_at DESC);
+CREATE INDEX login_attempts_user_time ON login_attempts (user_id, attempted_at DESC);
 
 CREATE TABLE support_access (
   id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -241,6 +261,10 @@ CREATE TABLE support_access (
   granted_at       timestamptz NOT NULL DEFAULT now(),
   expires_at       timestamptz NOT NULL,
   revoked_at       timestamptz,
+  status           text NOT NULL DEFAULT 'pending'
+                   CHECK (status IN ('pending','approved','rejected','revoked')),
+  approved_by      uuid REFERENCES users(id),
+  approved_at      timestamptz,
   CONSTRAINT support_access_window_chk CHECK (expires_at > granted_at)
 );
 
@@ -273,6 +297,8 @@ CREATE TABLE customers (
   email         citext,
   birth_date    date,
   notes         text,
+  -- Limite de fiado autorizado (0 = sem fiado). Só gerente/admin define.
+  credit_limit  numeric(14,2) NOT NULL DEFAULT 0 CHECK (credit_limit >= 0),
   anonymized_at timestamptz,
   created_at    timestamptz NOT NULL DEFAULT now(),
   updated_at    timestamptz NOT NULL DEFAULT now(),
@@ -383,6 +409,7 @@ CREATE TABLE purchase_order_items (
   purchase_order_id uuid NOT NULL,
   product_id        uuid NOT NULL,
   quantity          numeric(14,3) NOT NULL CHECK (quantity > 0),
+  received_quantity numeric(14,3) CHECK (received_quantity IS NULL OR received_quantity >= 0),
   unit_cost         numeric(14,2) NOT NULL DEFAULT 0 CHECK (unit_cost >= 0),
   batch_number      text,
   expiry_date       date,
@@ -459,6 +486,7 @@ CREATE TABLE sales (
   status               app.sale_status NOT NULL DEFAULT 'completed',
   subtotal             numeric(14,2) NOT NULL DEFAULT 0 CHECK (subtotal >= 0),
   discount             numeric(14,2) NOT NULL DEFAULT 0 CHECK (discount >= 0),
+  discount_reason      text,
   total                numeric(14,2) NOT NULL DEFAULT 0 CHECK (total >= 0),
   change_amount        numeric(14,2) NOT NULL DEFAULT 0 CHECK (change_amount >= 0),
   prescription_id      uuid,
@@ -470,6 +498,10 @@ CREATE TABLE sales (
   voided_by            uuid,
   voided_at            timestamptz,
   local_id             text,
+  cash_session_id      uuid,
+  refund_method        app.payment_method,
+  refund_reference     text,
+  refund_amount        numeric(14,2) CHECK (refund_amount IS NULL OR refund_amount >= 0),
   terminal_created_at  timestamptz,
   synced_at            timestamptz,
   created_at           timestamptz NOT NULL DEFAULT now(),
@@ -521,20 +553,39 @@ CREATE TABLE payments (
   status        app.payment_status NOT NULL DEFAULT 'confirmed',
   confirmed_by  uuid,
   confirmed_at  timestamptz,
+  -- Rejeição do digital «por validar» (dinheiro nunca entrou): autor,
+  -- data e motivo obrigatórios; o valor vira fiado (venda com cliente)
+  -- ou fica valor por cobrar/perda (sem cliente). Referência queimada.
+  rejected_by      uuid,
+  rejected_at      timestamptz,
+  rejection_reason text,
   notes         text,
   created_at    timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (id, created_at),
   FOREIGN KEY (sale_id, created_at) REFERENCES sales (id, created_at) ON DELETE CASCADE,
   FOREIGN KEY (tenant_id, confirmed_by) REFERENCES users (tenant_id, id),
+  CONSTRAINT payments_rejected_by_fk
+    FOREIGN KEY (tenant_id, rejected_by) REFERENCES users (tenant_id, id),
   CONSTRAINT payments_reference_chk CHECK (
     method NOT IN ('orange_money', 'teletaku', 'psi_cedeao')
     OR status = 'pending'
     OR (reference IS NOT NULL AND length(btrim(reference)) > 0)
+  ),
+  CONSTRAINT payments_rejection_chk CHECK (
+    (status = 'rejected'
+      AND rejected_by IS NOT NULL AND rejected_at IS NOT NULL
+      AND rejection_reason IS NOT NULL
+      AND length(btrim(rejection_reason)) >= 5
+      AND confirmed_by IS NULL AND confirmed_at IS NULL)
+    OR (status <> 'rejected'
+      AND rejected_by IS NULL AND rejected_at IS NULL
+      AND rejection_reason IS NULL)
   )
 ) PARTITION BY RANGE (created_at);
 
 CREATE INDEX payments_sale ON payments (sale_id);
 CREATE INDEX payments_pending ON payments (tenant_id, created_at) WHERE status = 'pending';
+CREATE INDEX payments_rejected ON payments (tenant_id, rejected_at) WHERE status = 'rejected';
 
 -- Pagamentos de dívida de clientes (fiado / conta corrente)
 CREATE TABLE customer_payments (
@@ -545,21 +596,94 @@ CREATE TABLE customer_payments (
   method      app.payment_method NOT NULL,
   reference   text,
   received_by uuid,
+  cash_session_id uuid,
+  -- Pagamento digital de dívida fica 'pending' (por validar) até outro
+  -- utilizador com payments.validate confirmar; dinheiro vivo confirma
+  -- no registo. Só 'confirmed' baixa a dívida.
+  status        app.payment_status NOT NULL DEFAULT 'confirmed',
+  confirmed_by  uuid,
+  confirmed_at  timestamptz,
+  -- Rejeição do digital «por validar»: a dívida mantém-se e liberta
+  -- registar outro pagamento; referência continua queimada.
+  rejected_by      uuid,
+  rejected_at      timestamptz,
+  rejection_reason text,
   notes       text,
   created_at  timestamptz NOT NULL DEFAULT now(),
   UNIQUE (tenant_id, id),
   FOREIGN KEY (tenant_id, customer_id) REFERENCES customers (tenant_id, id),
-  FOREIGN KEY (tenant_id, received_by) REFERENCES users (tenant_id, id)
+  FOREIGN KEY (tenant_id, received_by) REFERENCES users (tenant_id, id),
+  FOREIGN KEY (tenant_id, confirmed_by) REFERENCES users (tenant_id, id),
+  CONSTRAINT customer_payments_rejected_by_fk
+    FOREIGN KEY (tenant_id, rejected_by) REFERENCES users (tenant_id, id),
+  CONSTRAINT customer_payments_pending_chk CHECK (
+    status <> 'pending' OR (confirmed_by IS NULL AND confirmed_at IS NULL)
+  ),
+  CONSTRAINT customer_payments_rejection_chk CHECK (
+    (status = 'rejected'
+      AND rejected_by IS NOT NULL AND rejected_at IS NOT NULL
+      AND rejection_reason IS NOT NULL
+      AND length(btrim(rejection_reason)) >= 5
+      AND confirmed_by IS NULL AND confirmed_at IS NULL)
+    OR (status <> 'rejected'
+      AND rejected_by IS NULL AND rejected_at IS NULL
+      AND rejection_reason IS NULL)
+  )
 );
 
 CREATE INDEX customer_payments_customer
   ON customer_payments (tenant_id, customer_id, created_at DESC);
+CREATE UNIQUE INDEX customer_payments_reference_unique
+  ON customer_payments (tenant_id, method, reference)
+  WHERE reference IS NOT NULL AND length(btrim(reference)) > 0;
+
+-- Lançamentos compensatórios do saldo de fiado. Anular uma venda a fiado
+-- já paga pelo cliente gera reembolso e este lançamento (+excesso), para
+-- o saldo voltar a >= 0 e nunca ficar negativo reutilizável acima do
+-- limite autorizado. amount soma ao saldo (repõe dívida já paga).
+CREATE TABLE customer_balance_adjustments (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id       uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  customer_id     uuid NOT NULL,
+  sale_id         uuid,
+  kind            text NOT NULL
+                  CHECK (kind IN ('void_credit_excess_refund',
+                                  'legacy_negative_balance')),
+  amount          numeric(14,2) NOT NULL CHECK (amount > 0),
+  cash_session_id uuid,
+  refund_method   app.payment_method,
+  refund_reference text,
+  reason          text,
+  created_by      uuid,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (tenant_id, id),
+  FOREIGN KEY (tenant_id, customer_id) REFERENCES customers (tenant_id, id),
+  FOREIGN KEY (tenant_id, created_by) REFERENCES users (tenant_id, id)
+);
+
+CREATE INDEX customer_adjustments_customer
+  ON customer_balance_adjustments (tenant_id, customer_id, created_at DESC);
+CREATE UNIQUE INDEX customer_adjustments_sale_kind
+  ON customer_balance_adjustments (tenant_id, sale_id, kind)
+  WHERE sale_id IS NOT NULL;
+CREATE UNIQUE INDEX customer_adjustments_legacy_once
+  ON customer_balance_adjustments (tenant_id, customer_id, kind)
+  WHERE kind = 'legacy_negative_balance';
+
+ALTER TABLE customer_balance_adjustments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE customer_balance_adjustments FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON customer_balance_adjustments
+  FOR ALL
+  USING (tenant_id = app.current_tenant())
+  WITH CHECK (tenant_id = app.current_tenant());
 
 -- Idempotência da sincronização offline: um local_id só entra uma vez por tenant.
 CREATE TABLE sale_sync_keys (
   tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   local_id    text NOT NULL,
   sale_id     uuid NOT NULL,
+  cashier_id  uuid,
+  payload_hash text,
   terminal_id uuid,
   received_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, local_id)
@@ -604,6 +728,9 @@ CREATE TABLE cash_sessions (
   closed_by      uuid,
   closed_at      timestamptz,
   expected       jsonb NOT NULL DEFAULT '{}'::jsonb,
+  -- Pagamentos digitais por validar no fecho, por método (fora do
+  -- esperado confirmado, mas dentro do total reclamado conferido).
+  pending_validation jsonb NOT NULL DEFAULT '{}'::jsonb,
   counted        jsonb NOT NULL DEFAULT '{}'::jsonb,
   difference     jsonb NOT NULL DEFAULT '{}'::jsonb,
   status         text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed', 'reopened')),
@@ -616,7 +743,30 @@ CREATE TABLE cash_sessions (
 );
 
 CREATE UNIQUE INDEX cash_sessions_one_open
-  ON cash_sessions (tenant_id, terminal_id) WHERE status = 'open';
+  ON cash_sessions (tenant_id) WHERE status = 'open';
+CREATE UNIQUE INDEX cash_sessions_tenant_id ON cash_sessions (tenant_id, id);
+
+-- Contador de tentativas de fecho falhadas (contagem cega): gravado na
+-- MESMA transação que recusa o fecho, para sondagens em paralelo não
+-- passarem todas pelo limite antes de a auditoria ser escrita.
+CREATE TABLE cash_close_attempts (
+  tenant_id       uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  cash_session_id uuid NOT NULL,
+  user_id         uuid NOT NULL,
+  failures        integer NOT NULL DEFAULT 0 CHECK (failures >= 0),
+  last_failed_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, cash_session_id, user_id),
+  FOREIGN KEY (tenant_id, cash_session_id)
+    REFERENCES cash_sessions (tenant_id, id),
+  FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id)
+);
+
+ALTER TABLE cash_close_attempts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cash_close_attempts FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON cash_close_attempts
+  FOR ALL
+  USING (tenant_id = app.current_tenant())
+  WITH CHECK (tenant_id = app.current_tenant());
 
 CREATE TABLE sync_batches (
   id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -739,9 +889,86 @@ CREATE TRIGGER sale_items_immutable
   BEFORE UPDATE OR DELETE ON sale_items
   FOR EACH ROW EXECUTE FUNCTION app.prevent_change();
 
+-- Pagamentos: imutáveis exceto pending -> confirmed/rejected com
+-- autor/data (e motivo na rejeição). Valor, método, referência e
+-- venda/cliente nunca mudam; DELETE nunca.
+CREATE OR REPLACE FUNCTION app.payments_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'Pagamentos não podem ser apagados.'
+      USING ERRCODE = 'restrict_violation';
+  END IF;
+  IF OLD.status = 'pending'
+     AND NEW.id IS NOT DISTINCT FROM OLD.id
+     AND NEW.tenant_id IS NOT DISTINCT FROM OLD.tenant_id
+     AND NEW.sale_id IS NOT DISTINCT FROM OLD.sale_id
+     AND NEW.method IS NOT DISTINCT FROM OLD.method
+     AND NEW.amount IS NOT DISTINCT FROM OLD.amount
+     AND NEW.reference IS NOT DISTINCT FROM OLD.reference
+     AND NEW.approval_code IS NOT DISTINCT FROM OLD.approval_code
+     AND NEW.card_type IS NOT DISTINCT FROM OLD.card_type
+     AND NEW.notes IS NOT DISTINCT FROM OLD.notes
+     AND NEW.created_at IS NOT DISTINCT FROM OLD.created_at
+     AND ((NEW.status = 'confirmed'
+           AND NEW.confirmed_by IS NOT NULL AND NEW.confirmed_at IS NOT NULL
+           AND NEW.rejected_by IS NULL AND NEW.rejected_at IS NULL
+           AND NEW.rejection_reason IS NULL)
+          OR (NEW.status = 'rejected'
+           AND NEW.rejected_by IS NOT NULL AND NEW.rejected_at IS NOT NULL
+           AND NEW.rejection_reason IS NOT NULL
+           AND length(btrim(NEW.rejection_reason)) >= 5
+           AND NEW.confirmed_by IS NULL AND NEW.confirmed_at IS NULL)) THEN
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'Pagamentos são imutáveis (só a validação/rejeição pending pode mudar).'
+    USING ERRCODE = 'restrict_violation';
+END $$;
+
 CREATE TRIGGER payments_immutable
   BEFORE UPDATE OR DELETE ON payments
-  FOR EACH ROW EXECUTE FUNCTION app.prevent_change();
+  FOR EACH ROW EXECUTE FUNCTION app.payments_guard();
+
+CREATE OR REPLACE FUNCTION app.customer_payments_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'Pagamentos de dívida não podem ser apagados.'
+      USING ERRCODE = 'restrict_violation';
+  END IF;
+  IF OLD.status = 'pending'
+     AND NEW.id IS NOT DISTINCT FROM OLD.id
+     AND NEW.tenant_id IS NOT DISTINCT FROM OLD.tenant_id
+     AND NEW.customer_id IS NOT DISTINCT FROM OLD.customer_id
+     AND NEW.amount IS NOT DISTINCT FROM OLD.amount
+     AND NEW.method IS NOT DISTINCT FROM OLD.method
+     AND NEW.reference IS NOT DISTINCT FROM OLD.reference
+     AND NEW.received_by IS NOT DISTINCT FROM OLD.received_by
+     AND NEW.cash_session_id IS NOT DISTINCT FROM OLD.cash_session_id
+     AND NEW.notes IS NOT DISTINCT FROM OLD.notes
+     AND NEW.created_at IS NOT DISTINCT FROM OLD.created_at
+     AND ((NEW.status = 'confirmed'
+           AND NEW.confirmed_by IS NOT NULL AND NEW.confirmed_at IS NOT NULL
+           AND NEW.rejected_by IS NULL AND NEW.rejected_at IS NULL
+           AND NEW.rejection_reason IS NULL)
+          OR (NEW.status = 'rejected'
+           AND NEW.rejected_by IS NOT NULL AND NEW.rejected_at IS NOT NULL
+           AND NEW.rejection_reason IS NOT NULL
+           AND length(btrim(NEW.rejection_reason)) >= 5
+           AND NEW.confirmed_by IS NULL AND NEW.confirmed_at IS NULL)) THEN
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'Pagamentos de dívida são imutáveis (só a validação/rejeição pending pode mudar).'
+    USING ERRCODE = 'restrict_violation';
+END $$;
+
+CREATE TRIGGER customer_payments_immutable
+  BEFORE UPDATE OR DELETE ON customer_payments
+  FOR EACH ROW EXECUTE FUNCTION app.customer_payments_guard();
 
 CREATE TRIGGER stock_movements_immutable
   BEFORE UPDATE OR DELETE ON stock_movements

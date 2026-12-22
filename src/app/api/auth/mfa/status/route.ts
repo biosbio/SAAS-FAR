@@ -14,6 +14,7 @@ export async function GET() {
     mfaEnabled: session.user.mfaEnabled,
     mfaEnforced: session.user.mfaEnforced,
     mfaVerified: session.mfaVerified,
+    mustChangePassword: session.user.mustChangePassword,
     email: session.user.email,
   });
 }

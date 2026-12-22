@@ -10,9 +10,48 @@
 --   suporte@saasfar.gw   / Demo!Suporte2026
 --
 -- Executar depois de 03-rls.sql (o superutilizador ignora RLS).
+--
+-- TRAVA OBRIGATÓRIA (2.ª ronda): este ficheiro cria contas admin/suporte
+-- com palavras-passe conhecidas, por isso RECUSA correr sem confirmação
+-- explícita na linha de comando do psql — mesmo numa base vazia:
+--
+--   psql -v ON_ERROR_STOP=1 -v seed_demo=confirmo -f db/04-seed.sql
+--
+-- Sem `-v seed_demo=confirmo` (ou fora do psql) falha fechado, antes de
+-- qualquer INSERT. Só `db/apply.ps1` (fluxo local de desenvolvimento)
+-- passa esta confirmação. Produção NUNCA corre o seed; remover os dados
+-- demo/teste é passo obrigatório antes de vender (docs/07).
 -- =============================================================================
 
+-- A confirmação chega como variável psql e fica numa GUC de sessão para
+-- a trava em SQL a poder verificar dentro da transação.
+\if :{?seed_demo}
+SELECT set_config('saasfar.seed_demo', :'seed_demo', false);
+\else
+SELECT set_config('saasfar.seed_demo', '', false);
+\endif
+
 BEGIN;
+
+-- Travas: (1) confirmação explícita; (2) se já houver
+-- farmácia/utilizador real, recusar (mantido da 1.ª ronda).
+DO $$
+BEGIN
+  IF current_setting('saasfar.seed_demo', true) IS DISTINCT FROM 'confirmo' THEN
+    RAISE EXCEPTION
+      'Seed demo recusado: falta a confirmação explícita. '
+      'Só em desenvolvimento local: psql -v seed_demo=confirmo -f db/04-seed.sql. '
+      'Produção nunca corre o seed.';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM tenants WHERE slug <> 'farmacia-demo')
+     OR EXISTS (
+       SELECT 1 FROM users
+        WHERE email NOT LIKE '%@demo.gw' AND email <> 'suporte@saasfar.gw'
+     ) THEN
+    RAISE EXCEPTION 'Seed demo recusado: já existem dados reais nesta base.';
+  END IF;
+END $$;
 
 -- -----------------------------------------------------------------------------
 -- Planos
@@ -46,7 +85,7 @@ INSERT INTO tenants (
   'Bissau',
   'Obrigado pela sua preferência. Guarde o talão.',
   'active',
-  'aaaaaaaa-0000-0000-0000-000000000001',
+  'aaaaaaaa-0000-0000-0000-000000000002',
   now() + interval '30 days'
 )
 ON CONFLICT (id) DO NOTHING;
@@ -55,7 +94,7 @@ INSERT INTO subscriptions (id, tenant_id, plan_id, status, started_at, current_p
 VALUES (
   'bbbbbbbb-0000-0000-0000-000000000001',
   '11111111-1111-1111-1111-111111111111',
-  'aaaaaaaa-0000-0000-0000-000000000001',
+  'aaaaaaaa-0000-0000-0000-000000000002',
   'active',
   now() - interval '15 days',
   now() + interval '15 days'

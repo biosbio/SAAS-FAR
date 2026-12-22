@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getSession } from '@/lib/session';
 import { can, roleLabel, type Action } from '@/lib/rbac';
-import { LogoutButton } from './logout-button';
+import { LogoutButton, OfflineStorageGuard } from './logout-button';
 
 export const dynamic = 'force-dynamic';
 
@@ -71,6 +71,22 @@ export default async function DashboardLayout({
 
   return (
     <div className="flex min-h-screen flex-col">
+      {/* Liga cópias/fila offline do POS a este utilizador/farmácia e
+          apaga as do anterior em caso de troca de conta. */}
+      <OfflineStorageGuard
+        identity={
+          session.user.tenantId
+            ? {
+                tenantId: session.user.tenantId,
+                userId: session.user.id,
+                role: session.user.role,
+                email: session.user.email,
+                fullName: session.user.fullName,
+                tenantSlug: session.user.tenantSlug,
+              }
+            : null
+        }
+      />
       <header className="border-b border-slate-200 bg-white print:hidden">
         <div className="mx-auto flex max-w-6xl items-center gap-4 px-4 py-3">
           <Link href="/dashboard" className="flex items-center gap-2">

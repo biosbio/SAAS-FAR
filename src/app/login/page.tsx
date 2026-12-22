@@ -25,11 +25,6 @@ export default async function LoginPage() {
         </div>
 
         <LoginForm />
-
-        <p className="mt-6 text-center text-xs text-slate-400">
-          Demonstração: <span className="font-medium">admin@demo.gw</span> ·{' '}
-          <span className="font-medium">Demo!Admin2026</span>
-        </p>
       </div>
     </main>
   );

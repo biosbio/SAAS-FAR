@@ -8,7 +8,7 @@ import { idSchema } from '@/lib/validation';
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
-  const result = await guard();
+  const result = await guard('sales.create');
 
   if (isFailure(result)) return result.response;
 
@@ -61,6 +61,7 @@ export async function POST(request: NextRequest) {
     const product = await createProduct({
       tenantId: result.session.user.tenantId,
       userId: result.session.user.id,
+      role: result.session.user.role,
       ...parsed.data,
       barcode: parsed.data.barcode ?? null,
       categoryId: parsed.data.categoryId ?? null,

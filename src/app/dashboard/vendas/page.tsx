@@ -22,6 +22,7 @@ export default async function SalesPage() {
 
   const data = await listSales(session.user.tenantId, session.user.id, {
     limit: 50,
+    role: session.user.role,
   });
 
   return (

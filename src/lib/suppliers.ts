@@ -1,5 +1,6 @@
-import { writeAudit } from './audit';
+import { writeAuditOrThrow } from './audit';
 import { withTenant } from './db';
+import { can } from './rbac';
 
 export class SupplierError extends Error {
   status: number;
@@ -24,7 +25,10 @@ export type SupplierDetail = {
 export async function listSupplierDetails(
   tenantId: string,
   userId: string,
+  role?: string,
 ): Promise<SupplierDetail[]> {
+  // NIF/contactos de fornecedores só com stock.manage (60).
+  if (!role || !can(role, 'stock.manage')) return [];
   return withTenant({ tenantId, userId }, async (client) => {
     const { rows } = await client.query<SupplierDetail>(
       `SELECT id, name, nif, phone, email, address_line, is_active
@@ -90,7 +94,7 @@ export async function createSupplier(
     },
   );
 
-  await writeAudit({
+  await writeAuditOrThrow({
     tenantId: input.tenantId,
     actorUserId: input.userId,
     action: 'supplier.created',

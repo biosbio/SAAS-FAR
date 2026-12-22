@@ -7,13 +7,11 @@ type Tenant = {
   id: string;
   slug: string;
   name: string;
-  status: string;
+  status: string | null;
   city: string | null;
   plan: string | null;
-  users: number;
-  sales30d: number;
-  revenue30d: string;
-  lastSaleAt: string | null;
+  users: number | null;
+  hasActiveGrant: boolean;
 };
 
 const inputClass =
@@ -48,7 +46,7 @@ export function SupportPanel({ tenants }: { tenants: Tenant[] }) {
       });
       const data = (await response.json().catch(() => ({}))) as {
         error?: string;
-        access?: { expiresAt: string };
+        access?: { status: string; requestedMinutes: number };
       };
 
       if (!response.ok) {
@@ -57,9 +55,8 @@ export function SupportPanel({ tenants }: { tenants: Tenant[] }) {
       }
 
       setNotice(
-        `Acesso a ${selected.name} registado até ${new Date(
-          data.access?.expiresAt ?? Date.now(),
-        ).toLocaleString('pt-PT')}.`,
+        `Pedido de acesso a ${selected.name} registado (${data.access?.requestedMinutes ?? 30} min). ` +
+          'Fica pendente até o administrador da farmácia aprovar — ainda não tem acesso.',
       );
       setSelected(null);
       setReason('');
@@ -82,10 +79,6 @@ export function SupportPanel({ tenants }: { tenants: Tenant[] }) {
                 Plano
               </th>
               <th className="px-4 py-2.5 text-right font-medium">Contas</th>
-              <th className="hidden px-4 py-2.5 text-right font-medium sm:table-cell">
-                Vendas 30d
-              </th>
-              <th className="px-4 py-2.5 text-right font-medium">Receita 30d</th>
               <th className="px-4 py-2.5 font-medium">Estado</th>
               <th className="px-4 py-2.5" />
             </tr>
@@ -98,7 +91,6 @@ export function SupportPanel({ tenants }: { tenants: Tenant[] }) {
                   <p className="text-xs text-slate-400">
                     {tenant.slug}
                     {tenant.city ? ` · ${tenant.city}` : ''}
-                    {tenant.lastSaleAt ? ` · última venda ${tenant.lastSaleAt}` : ''}
                   </p>
                 </td>
                 <td className="hidden px-4 py-2.5 text-slate-600 md:table-cell">
@@ -107,15 +99,11 @@ export function SupportPanel({ tenants }: { tenants: Tenant[] }) {
                 <td className="px-4 py-2.5 text-right tabular-nums">
                   {tenant.users}
                 </td>
-                <td className="hidden px-4 py-2.5 text-right tabular-nums sm:table-cell">
-                  {tenant.sales30d}
-                </td>
-                <td className="px-4 py-2.5 text-right tabular-nums">
-                  {tenant.revenue30d}
-                </td>
                 <td className="px-4 py-2.5">
                   <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
-                    {tenant.status}
+                    {tenant.hasActiveGrant
+                      ? (tenant.status ?? 'aprovado')
+                      : 'sem aprovação'}
                   </span>
                 </td>
                 <td className="px-4 py-2.5 text-right">
@@ -152,7 +140,7 @@ export function SupportPanel({ tenants }: { tenants: Tenant[] }) {
             <input
               id="reason"
               required
-              minLength={5}
+              minLength={10}
               value={reason}
               onChange={(event) => setReason(event.target.value)}
               placeholder="Ex.: cliente reportou erro na fatura 2026/12"
@@ -181,7 +169,7 @@ export function SupportPanel({ tenants }: { tenants: Tenant[] }) {
               disabled={loading}
               className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
             >
-              {loading ? 'A registar…' : 'Registar acesso'}
+              {loading ? 'A pedir…' : 'Pedir acesso'}
             </button>
             <button
               type="button"

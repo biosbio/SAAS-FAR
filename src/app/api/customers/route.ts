@@ -6,7 +6,7 @@ import { guard, isFailure } from '@/lib/guard';
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
-  const result = await guard();
+  const result = await guard('sales.create');
 
   if (isFailure(result)) return result.response;
 
@@ -15,7 +15,13 @@ export async function GET(request: NextRequest) {
   const items = await listCustomers(
     result.session.user.tenantId,
     result.session.user.id,
-    { search, limit: 20 },
+    {
+      search,
+      // Técnico só recebe id/nome/telefone; notas/dívida/limite fora.
+      role: result.session.user.role,
+      limit: Number(request.nextUrl.searchParams.get('limit') ?? 20),
+      offset: Number(request.nextUrl.searchParams.get('offset') ?? 0),
+    },
   );
 
   return NextResponse.json({ items });
@@ -26,6 +32,7 @@ const bodySchema = z.object({
   phone: z.string().max(40).nullish(),
   email: z.string().max(200).nullish(),
   notes: z.string().max(500).nullish(),
+  creditLimit: z.number().min(0).max(100_000_000).optional(),
 });
 
 export async function POST(request: NextRequest) {
@@ -44,6 +51,7 @@ export async function POST(request: NextRequest) {
     const customer = await createCustomer({
       tenantId: result.session.user.tenantId,
       userId: result.session.user.id,
+      role: result.session.user.role,
       ...parsed.data,
     });
 

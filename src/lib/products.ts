@@ -1,5 +1,6 @@
-import { writeAudit } from './audit';
+import { insertAudit } from './audit';
 import { withTenant } from './db';
+import { can } from './rbac';
 
 export class ProductError extends Error {
   status: number;
@@ -11,9 +12,65 @@ export class ProductError extends Error {
   }
 }
 
+export type SensitiveProductFields = {
+  salePrice: number;
+  purchasePrice: number;
+  taxRate: number;
+  requiresPrescription: boolean;
+  /** Identidade do produto (reauditoria): trocar barcode/SKU/nome aponta
+   *  o código de um produto barato para um caro (ou o contrário) e
+   *  contorna preço/receita só-admin sem tocar no preço. */
+  name?: string;
+  sku?: string;
+  barcode?: string | null;
+};
+
+/** Campos cuja alteração é preço/política/identidade: só products.price. */
+export function sensitiveProductChanges(
+  before: SensitiveProductFields,
+  after: SensitiveProductFields,
+): string[] {
+  const changes: string[] = [];
+  if (
+    after.name !== undefined &&
+    before.name !== undefined &&
+    before.name.trim() !== after.name.trim()
+  ) {
+    changes.push('nome');
+  }
+  if (
+    after.sku !== undefined &&
+    before.sku !== undefined &&
+    before.sku.trim() !== after.sku.trim()
+  ) {
+    changes.push('SKU');
+  }
+  if (
+    after.barcode !== undefined &&
+    (before.barcode?.trim() || null) !== (after.barcode?.trim() || null)
+  ) {
+    changes.push('código de barras');
+  }
+  if (Math.abs(before.salePrice - after.salePrice) > 0.0001) {
+    changes.push('preço de venda');
+  }
+  if (Math.abs(before.purchasePrice - after.purchasePrice) > 0.0001) {
+    changes.push('preço de compra');
+  }
+  if (Math.abs(before.taxRate - after.taxRate) > 0.0001) {
+    changes.push('taxa de imposto');
+  }
+  if (before.requiresPrescription !== after.requiresPrescription) {
+    changes.push('sujeito a receita');
+  }
+  return changes;
+}
+
 export type CreateProductInput = {
   tenantId: string;
   userId: string;
+  /** Papel de quem cria — definir preço/receita exige products.price. */
+  role: string;
   sku: string;
   barcode?: string | null;
   name: string;
@@ -46,6 +103,14 @@ export async function createProduct(
   }
   if (input.taxRate !== undefined && (input.taxRate < 0 || input.taxRate > 100)) {
     throw new ProductError('Taxa de imposto inválida.', 400);
+  }
+  // Criar produto já define preço e flag de receita: sem isto, quem não
+  // pode alterar preço criava um produto gémeo barato e vendia-o (34).
+  if (!can(input.role, 'products.price')) {
+    throw new ProductError(
+      'Só o administrador pode criar produtos com preço e regra de receita. Peça ao administrador.',
+      403,
+    );
   }
 
   const product = await withTenant(
@@ -101,18 +166,27 @@ export async function createProduct(
         ],
       );
 
+      await insertAudit(client, {
+        tenantId: input.tenantId,
+        actorUserId: input.userId,
+        actorRole: input.role,
+        action: 'product.created',
+        entity: 'product',
+        entityId: rows[0].id,
+        after: {
+          name: rows[0].name,
+          sku: rows[0].sku,
+          barcode,
+          salePrice: input.salePrice,
+          purchasePrice: input.purchasePrice ?? 0,
+          taxRate: input.taxRate ?? 0,
+          requiresPrescription: input.requiresPrescription ?? false,
+          minStock: input.minStock ?? 0,
+        },
+      });
       return rows[0];
     },
   );
-
-  await writeAudit({
-    tenantId: input.tenantId,
-    actorUserId: input.userId,
-    action: 'product.created',
-    entity: 'product',
-    entityId: product.id,
-    after: { name: product.name, sku: product.sku },
-  });
 
   return product;
 }
@@ -130,28 +204,36 @@ export async function setProductActive(
   await withTenant(
     { tenantId: input.tenantId, userId: input.userId },
     async (client) => {
-      const result = await client.query(
-        'UPDATE products SET is_active = $2 WHERE id = $1',
-        [input.productId, input.isActive],
+      const current = await client.query<{ is_active: boolean }>(
+        'SELECT is_active FROM products WHERE id = $1 FOR UPDATE',
+        [input.productId],
       );
-      if (result.rowCount === 0) {
+      if (current.rowCount === 0) {
         throw new ProductError('Produto inexistente.', 404);
       }
+      await client.query('UPDATE products SET is_active = $2 WHERE id = $1', [
+        input.productId,
+        input.isActive,
+      ]);
+      await insertAudit(client, {
+        tenantId: input.tenantId,
+        actorUserId: input.userId,
+        action: input.isActive ? 'product.activated' : 'product.deactivated',
+        entity: 'product',
+        entityId: input.productId,
+        before: { isActive: current.rows[0].is_active },
+        after: { isActive: input.isActive },
+      });
+      return current.rows[0].is_active;
     },
   );
-
-  await writeAudit({
-    tenantId: input.tenantId,
-    actorUserId: input.userId,
-    action: input.isActive ? 'product.activated' : 'product.deactivated',
-    entity: 'product',
-    entityId: input.productId,
-  });
 }
 
 export type UpdateProductInput = {
   tenantId: string;
   userId: string;
+  /** Papel de quem edita — preço/receita/taxa só com products.price. */
+  role: string;
   productId: string;
   name: string;
   sku: string;
@@ -185,21 +267,66 @@ export async function updateProduct(
     throw new ProductError('Taxa de imposto inválida.', 400);
   }
 
+  const after = {
+    name,
+    sku,
+    barcode,
+    categoryId: input.categoryId ?? null,
+    unit: input.unit?.trim() || 'un',
+    requiresPrescription: input.requiresPrescription ?? false,
+    taxRate: input.taxRate ?? 0,
+    purchasePrice: input.purchasePrice ?? 0,
+    salePrice: input.salePrice,
+    minStock: input.minStock ?? 0,
+  };
+
   await withTenant(
     { tenantId: input.tenantId, userId: input.userId },
     async (client) => {
+      // FOR UPDATE: a comparação preço/receita e a escrita são atómicas
+      // face a vendas (FOR SHARE) e a outra edição simultânea (90).
       const current = await client.query<{
+        name: string;
         sku: string;
         barcode: string | null;
+        category_id: string | null;
+        unit: string;
+        requires_prescription: boolean;
+        tax_rate: string;
+        purchase_price: string;
         sale_price: string;
+        min_stock: string;
       }>(
-        `SELECT sku, barcode, sale_price::text
-           FROM products WHERE id = $1`,
+        `SELECT name, sku, barcode, category_id, unit,
+                requires_prescription, tax_rate::text,
+                purchase_price::text, sale_price::text, min_stock::text
+           FROM products WHERE id = $1 FOR UPDATE`,
         [input.productId],
       );
 
       if (current.rowCount === 0) {
         throw new ProductError('Produto inexistente.', 404);
+      }
+      const row = current.rows[0];
+      const beforeSnapshot = {
+        name: row.name,
+        sku: row.sku,
+        barcode: row.barcode,
+        categoryId: row.category_id,
+        unit: row.unit,
+        requiresPrescription: row.requires_prescription,
+        taxRate: Number(row.tax_rate),
+        purchasePrice: Number(row.purchase_price),
+        salePrice: Number(row.sale_price),
+        minStock: Number(row.min_stock),
+      };
+
+      const sensitive = sensitiveProductChanges(beforeSnapshot, after);
+      if (sensitive.length > 0 && !can(input.role, 'products.price')) {
+        throw new ProductError(
+          `Só o administrador pode alterar ${sensitive.join(', ')} (preço, receita e identidade do produto). Os restantes dados podem ser editados sem mexer nestes campos.`,
+          403,
+        );
       }
 
       if (input.categoryId) {
@@ -242,35 +369,34 @@ export async function updateProduct(
           WHERE id = $1`,
         [
           input.productId,
-          sku,
-          barcode,
-          name,
-          input.categoryId ?? null,
-          input.unit?.trim() || 'un',
-          input.requiresPrescription ?? false,
-          input.taxRate ?? 0,
-          input.purchasePrice ?? 0,
-          input.salePrice,
-          input.minStock ?? 0,
+          after.sku,
+          after.barcode,
+          after.name,
+          after.categoryId,
+          after.unit,
+          after.requiresPrescription,
+          after.taxRate,
+          after.purchasePrice,
+          after.salePrice,
+          after.minStock,
         ],
       );
+
+      // Antes/depois completos na MESMA transação, incluindo
+      // identidade (nome/SKU/barcode), receita, custo e taxa.
+      await insertAudit(client, {
+        tenantId: input.tenantId,
+        actorUserId: input.userId,
+        actorRole: input.role,
+        action: 'product.updated',
+        entity: 'product',
+        entityId: input.productId,
+        before: beforeSnapshot,
+        after,
+      });
+      return beforeSnapshot;
     },
   );
-
-  await writeAudit({
-    tenantId: input.tenantId,
-    actorUserId: input.userId,
-    action: 'product.updated',
-    entity: 'product',
-    entityId: input.productId,
-    after: {
-      name,
-      sku,
-      barcode,
-      salePrice: input.salePrice,
-      minStock: input.minStock ?? 0,
-    },
-  });
 }
 
 export type ProductForEdit = {

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { buildExport, type ExportKind } from '@/lib/exports';
+import { buildExport, ExportError, type ExportKind } from '@/lib/exports';
 import { guard, isFailure } from '@/lib/guard';
 
 export const dynamic = 'force-dynamic';
@@ -23,7 +23,7 @@ export async function GET(
   const params = request.nextUrl.searchParams;
 
   try {
-    const { filename, csv } = await buildExport(
+    const { filename, csv, rows } = await buildExport(
       kind as ExportKind,
       result.session.user.tenantId,
       result.session.user.id,
@@ -38,9 +38,21 @@ export async function GET(
         'Content-Type': 'text/csv; charset=utf-8',
         'Content-Disposition': `attachment; filename="${filename}"`,
         'Cache-Control': 'no-store',
+        'X-Export-Rows': String(rows),
       },
     });
   } catch (error) {
+    if (error instanceof ExportError) {
+      return NextResponse.json(
+        { error: error.message },
+        {
+          status: error.status,
+          headers: error.retryAfterSeconds
+            ? { 'Retry-After': String(error.retryAfterSeconds) }
+            : undefined,
+        },
+      );
+    }
     console.error('[exports] falha', kind, error);
     return NextResponse.json(
       { error: 'Não foi possível gerar o ficheiro.' },

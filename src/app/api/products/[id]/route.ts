@@ -53,6 +53,7 @@ export async function PUT(
     await updateProduct({
       tenantId: result.session.user.tenantId,
       userId: result.session.user.id,
+      role: result.session.user.role,
       productId: id,
       name: parsed.data.name,
       sku: parsed.data.sku,

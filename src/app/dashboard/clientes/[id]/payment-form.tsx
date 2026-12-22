@@ -14,7 +14,14 @@ const METHODS = [
 
 type Method = (typeof METHODS)[number]['value'];
 
-const DIGITAL = new Set(['orange_money', 'teletaku', 'psi_cedeao']);
+// Tudo o que não é dinheiro vivo exige referência única.
+const NEEDS_REFERENCE = new Set([
+  'orange_money',
+  'teletaku',
+  'psi_cedeao',
+  'card',
+  'bank_transfer',
+]);
 
 const inputClass =
   'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100';
@@ -48,8 +55,8 @@ export function PaymentForm({
       return;
     }
 
-    if (DIGITAL.has(method) && reference.trim() === '') {
-      setError('Indique a referência do pagamento digital.');
+    if (NEEDS_REFERENCE.has(method) && reference.trim() === '') {
+      setError('Indique a referência do pagamento.');
       return;
     }
 
@@ -62,13 +69,13 @@ export function PaymentForm({
         body: JSON.stringify({
           amount: value,
           method,
-          reference: DIGITAL.has(method) ? reference.trim() : null,
+          reference: NEEDS_REFERENCE.has(method) ? reference.trim() : null,
         }),
       });
 
       const data = (await response.json().catch(() => ({}))) as {
         error?: string;
-        payment?: { balance: string };
+        payment?: { balance: string; status?: string };
       };
 
       if (!response.ok) {
@@ -76,7 +83,11 @@ export function PaymentForm({
         return;
       }
 
-      setSaved(`Pagamento registado. Nova dívida: ${data.payment?.balance ?? '0'} XOF.`);
+      setSaved(
+        data.payment?.status === 'pending'
+          ? 'Pagamento digital registado por validar: outro gerente/administrador confirma a referência para baixar a dívida.'
+          : `Pagamento registado. Nova dívida: ${data.payment?.balance ?? '0'} XOF.`,
+      );
       setAmount('');
       setReference('');
       router.refresh();
@@ -132,7 +143,7 @@ export function PaymentForm({
           </select>
         </div>
 
-        {DIGITAL.has(method) ? (
+        {NEEDS_REFERENCE.has(method) ? (
           <div>
             <label htmlFor="reference" className="mb-1 block text-sm font-medium text-slate-700">
               Referência

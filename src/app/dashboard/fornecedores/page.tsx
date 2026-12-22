@@ -11,10 +11,13 @@ export default async function SuppliersPage() {
 
   if (!session) redirect('/login');
   if (!session.user.tenantId) redirect('/login');
+  // Detalhes de fornecedores (NIF/contactos) só com stock.manage (60).
+  if (!can(session.user.role, 'stock.manage')) redirect('/dashboard');
 
   const suppliers = await listSupplierDetails(
     session.user.tenantId,
     session.user.id,
+    session.user.role,
   );
 
   return (

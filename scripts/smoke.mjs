@@ -99,6 +99,8 @@ async function resetManagerMfa() {
       `UPDATE users
           SET mfa_enabled = false,
               mfa_enforced = false,
+              mfa_enabled_at = NULL,
+              totp_last_counter = NULL,
               mfa_secret_enc = NULL
         WHERE email = 'gerente@demo.gw'`,
     );
@@ -116,7 +118,7 @@ async function main() {
   const health = await call('/api/health');
   const healthBody = await health.json();
   check('GET /api/health devolve 200', health.status === 200, `status ${health.status}`);
-  check('base de dados ligada', healthBody.db === true);
+  check('base de dados ligada', healthBody.ok === true);
 
   console.log('\n[2] Login inválido');
   const bad = await call('/api/auth/login', {
@@ -163,20 +165,33 @@ async function main() {
   const firstBody = await first.json();
   check('login inicial sem 2FA', firstBody.ok === true, JSON.stringify(firstBody));
 
-  const setup = await call('/api/auth/mfa/setup', { method: 'POST' });
+  // Enrollment exige sempre a palavra-passe atual (sem janela de sessão nova).
+  const setupSemSenha = await call('/api/auth/mfa/setup', { method: 'POST' });
+  check('setup 2FA sem palavra-passe atual é recusado', setupSemSenha.status === 401, `status ${setupSemSenha.status}`);
+
+  const setup = await call('/api/auth/mfa/setup', {
+    method: 'POST',
+    body: JSON.stringify({ currentPassword: 'Demo!Gerente2026' }),
+  });
   const setupBody = await setup.json();
   check('segredo gerado', typeof setupBody.secret === 'string' && setupBody.secret.length >= 16);
   check('otpauth válido', String(setupBody.otpauth ?? '').startsWith('otpauth://totp/'));
 
+  const enableSemSenha = await call('/api/auth/mfa/enable', {
+    method: 'POST',
+    body: JSON.stringify({ code: totp(setupBody.secret) }),
+  });
+  check('ativar 2FA sem palavra-passe atual é recusado', enableSemSenha.status === 401, `status ${enableSemSenha.status}`);
+
   const wrongCode = await call('/api/auth/mfa/enable', {
     method: 'POST',
-    body: JSON.stringify({ code: '000000' }),
+    body: JSON.stringify({ code: '000000', currentPassword: 'Demo!Gerente2026' }),
   });
   check('código errado é recusado', wrongCode.status === 401, `status ${wrongCode.status}`);
 
   const enable = await call('/api/auth/mfa/enable', {
     method: 'POST',
-    body: JSON.stringify({ code: totp(setupBody.secret) }),
+    body: JSON.stringify({ code: totp(setupBody.secret), currentPassword: 'Demo!Gerente2026' }),
   });
   check('ativação de 2FA aceita código válido', enable.status === 200, `status ${enable.status}`);
 
@@ -196,9 +211,11 @@ async function main() {
   const mfaBlocked = await call('/dashboard');
   check('painel bloqueado antes do código', mfaBlocked.status === 307 || mfaBlocked.status === 302, `status ${mfaBlocked.status}`);
 
+  // Código da janela seguinte: reutilizar o do enable é replay e o
+  // servidor recusa (auditoria 40).
   const verify = await call('/api/auth/mfa/verify', {
     method: 'POST',
-    body: JSON.stringify({ code: totp(setupBody.secret) }),
+    body: JSON.stringify({ code: totp(setupBody.secret, Date.now() + 30000) }),
   });
   check('verificação de 2FA aceite', verify.status === 200, `status ${verify.status}`);
 

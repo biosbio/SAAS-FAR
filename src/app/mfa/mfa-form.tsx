@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 
 type Setup = { secret: string; otpauth: string };
 
@@ -17,37 +17,7 @@ export function MfaForm({
   const [setup, setSetup] = useState<Setup | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    if (!setupRequired) return;
-
-    let cancelled = false;
-
-    async function start() {
-      const response = await fetch('/api/auth/mfa/setup', { method: 'POST' });
-      const data = (await response.json().catch(() => ({}))) as
-        | Setup
-        | { error?: string };
-
-      if (cancelled) return;
-
-      if (!response.ok || !('secret' in data)) {
-        setError(
-          ('error' in data && data.error) ||
-            'Não foi possível gerar o segredo de 2FA.',
-        );
-        return;
-      }
-
-      setSetup(data);
-    }
-
-    void start();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [setupRequired]);
+  const [currentPassword, setCurrentPassword] = useState('');
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -60,13 +30,17 @@ export function MfaForm({
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code }),
+          body: JSON.stringify({
+          code,
+          currentPassword: currentPassword || undefined,
+        }),
         },
       );
 
       const data = (await response.json().catch(() => ({}))) as {
         error?: string;
         redirect?: string;
+        reauthRequired?: boolean;
       };
 
       if (!response.ok) {
@@ -112,7 +86,7 @@ export function MfaForm({
               </code>
             </div>
           ) : (
-            <p className="text-xs text-slate-400">A gerar segredo…</p>
+            <p className="text-xs text-slate-400">Confirme a palavra-passe atual e gere o segredo.</p>
           )}
         </div>
       ) : (
@@ -120,6 +94,53 @@ export function MfaForm({
           Introduza o código de 6 dígitos da sua aplicação autenticadora.
         </p>
       )}
+
+      {setupRequired ? (
+        <div className="space-y-2">
+          <label
+            htmlFor="currentPassword"
+            className="block text-sm font-medium text-slate-700"
+          >
+            Palavra-passe atual (obrigatória para configurar o 2FA)
+          </label>
+          <input
+            id="currentPassword"
+            type="password"
+            autoComplete="current-password"
+            value={currentPassword}
+            onChange={(event) => setCurrentPassword(event.target.value)}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+          />
+          {setupRequired && !setup ? (
+            <button
+              type="button"
+              disabled={!currentPassword}
+              onClick={async () => {
+                setError(null);
+                const response = await fetch('/api/auth/mfa/setup', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ currentPassword }),
+                });
+                const data = (await response.json().catch(() => ({}))) as
+                  | Setup
+                  | { error?: string };
+                if (!response.ok || !('secret' in data)) {
+                  setError(
+                    ('error' in data && data.error) ||
+                      'Não foi possível gerar o segredo de 2FA.',
+                  );
+                  return;
+                }
+                setSetup(data);
+              }}
+              className="w-full rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+            >
+              Gerar segredo de 2FA
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       <div>
         <label
@@ -154,7 +175,11 @@ export function MfaForm({
 
       <button
         type="submit"
-        disabled={loading || code.length !== 6 || (setupRequired && !setup)}
+        disabled={
+          loading ||
+          code.length !== 6 ||
+          (setupRequired && (!setup || !currentPassword))
+        }
         className="w-full rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
       >
         {loading ? 'A verificar…' : 'Verificar'}

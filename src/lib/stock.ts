@@ -1,4 +1,5 @@
-import { writeAudit } from './audit';
+import type { PoolClient } from 'pg';
+import { writeAuditOrThrow } from './audit';
 import { withTenant } from './db';
 
 export class StockError extends Error {
@@ -32,6 +33,36 @@ export type ReceivedBatch = {
 export async function receiveStock(
   input: ReceiveStockInput,
 ): Promise<ReceivedBatch> {
+  const result = await withTenant(
+    { tenantId: input.tenantId, userId: input.userId },
+    (client) => receiveStockWithClient(client, input),
+  );
+
+  await writeAuditOrThrow({
+    tenantId: input.tenantId,
+    actorUserId: input.userId,
+    action: 'stock.received',
+    entity: 'product_batch',
+    entityId: result.batchId,
+    after: {
+      product: result.productName,
+      batch: result.batchNumber,
+      quantity: input.quantity,
+      cost: input.costPrice,
+    },
+  });
+
+  return result;
+}
+
+/**
+ * Entrada de stock dentro de uma transação já aberta (ex.: receção de
+ * encomenda). Quem chama é responsável pelo COMMIT/ROLLBACK e pela auditoria.
+ */
+export async function receiveStockWithClient(
+  client: PoolClient,
+  input: ReceiveStockInput,
+): Promise<ReceivedBatch> {
   const batchNumber = input.batchNumber.trim();
 
   if (batchNumber === '') {
@@ -46,10 +77,23 @@ export async function receiveStock(
   if (input.expiryDate && !/^\d{4}-\d{2}-\d{2}$/.test(input.expiryDate)) {
     throw new StockError('Data de validade inválida.', 400);
   }
+  if (input.expiryDate) {
+    const parsed = new Date(`${input.expiryDate}T00:00:00Z`);
+    if (
+      Number.isNaN(parsed.getTime()) ||
+      parsed.toISOString().slice(0, 10) !== input.expiryDate
+    ) {
+      throw new StockError('Data de validade inválida.', 400);
+    }
+    if (input.expiryDate < new Date().toISOString().slice(0, 10)) {
+      throw new StockError(
+        'Não é possível dar entrada de um lote já expirado.',
+        400,
+      );
+    }
+  }
 
-  const result = await withTenant(
-    { tenantId: input.tenantId, userId: input.userId },
-    async (client) => {
+  {
       const product = await client.query<{ name: string; is_active: boolean }>(
         'SELECT name, is_active FROM products WHERE id = $1',
         [input.productId],
@@ -125,24 +169,7 @@ export async function receiveStock(
         batchNumber,
         quantityAvailable: available.rows[0].quantity_available,
       };
-    },
-  );
-
-  await writeAudit({
-    tenantId: input.tenantId,
-    actorUserId: input.userId,
-    action: 'stock.received',
-    entity: 'product_batch',
-    entityId: result.batchId,
-    after: {
-      product: result.productName,
-      batch: result.batchNumber,
-      quantity: input.quantity,
-      cost: input.costPrice,
-    },
-  });
-
-  return result;
+  }
 }
 
 export type ExpiringBatch = {

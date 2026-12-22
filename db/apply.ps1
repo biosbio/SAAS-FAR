@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 <#
 .SYNOPSIS
     Recria a base de dados local de desenvolvimento e aplica o esquema SAAS-FAR.
@@ -35,6 +35,15 @@ function Assert-LastExitCode {
     }
 }
 
+# Senhas geradas por instalação — nunca conhecidas do repositório.
+function New-Secret {
+    $bytes = New-Object byte[] 24
+    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+    return [Convert]::ToBase64String($bytes).Replace('+','-').Replace('/','_').TrimEnd('=')
+}
+if (-not $env:POSTGRES_PASSWORD) { $env:POSTGRES_PASSWORD = New-Secret }
+if (-not $env:SAASFAR_APP_PASSWORD) { $env:SAASFAR_APP_PASSWORD = New-Secret }
+
 Write-Host "==> 1/6  A verificar o Docker" -ForegroundColor Cyan
 docker info --format '{{.ServerVersion}}' | Out-Null
 Assert-LastExitCode "docker info (o Docker Desktop está aberto?)"
@@ -62,17 +71,27 @@ docker compose exec -T db psql -U saasfar -d postgres -v ON_ERROR_STOP=1 `
 Assert-LastExitCode "CREATE DATABASE"
 
 Write-Host "==> 4/6  A aplicar o esquema" -ForegroundColor Cyan
-$files = @('01-schema.sql', '02-partitions.sql', '03-rls.sql')
+$files = @('01-schema.sql', '02-partitions.sql', '03-rls.sql', '06-correcoes-criticas.sql', '07-seguranca.sql', '08-auditoria.sql', '09-segunda-ronda.sql', '10-plataforma.sql', '11-rejeitar-pagamento-digital.sql')
 if (-not $SkipSeed) { $files += '04-seed.sql' }
 
 foreach ($file in $files) {
     Write-Host "     -> $file" -ForegroundColor DarkGray
-    docker compose exec -T db psql -U saasfar -d saasfar -v ON_ERROR_STOP=1 -f "/db/$file"
+    if ($file -eq '04-seed.sql') {
+        # Confirmação explícita do seed demo: SÓ neste fluxo local de
+        # desenvolvimento. Produção nunca corre o seed (docs/07).
+        docker compose exec -T db psql -U saasfar -d saasfar -v ON_ERROR_STOP=1 -v seed_demo=confirmo -f "/db/$file"
+    } else {
+        docker compose exec -T db psql -U saasfar -d saasfar -v ON_ERROR_STOP=1 -f "/db/$file"
+    }
     Assert-LastExitCode $file
 }
 
+Write-Host "     -> 00-login-app.sql (senha gerada)"
+docker compose exec -T db psql -U saasfar -d saasfar -v ON_ERROR_STOP=1 -v app_password="$env:SAASFAR_APP_PASSWORD" -f "/db/00-login-app.sql"
+Assert-LastExitCode "00-login-app.sql"
+
 Write-Host "==> 5/6  A testar isolamento (RLS) e imutabilidade" -ForegroundColor Cyan
-docker compose exec -T db psql -U saasfar_app -d saasfar -v ON_ERROR_STOP=1 -f "/db/05-test-rls.sql"
+docker compose exec -T -e PGPASSWORD="$env:SAASFAR_APP_PASSWORD" db psql -U saasfar_app -d saasfar -v ON_ERROR_STOP=1 -f "/db/05-test-rls.sql"
 Assert-LastExitCode "05-test-rls.sql"
 
 Write-Host "==> 6/6  Resumo" -ForegroundColor Cyan
@@ -89,8 +108,8 @@ Assert-LastExitCode "resumo"
 
 Write-Host ""
 Write-Host "Base de dados pronta." -ForegroundColor Green
-Write-Host "  superutilizador: postgresql://saasfar:saasfar_dev@localhost:5433/saasfar" -ForegroundColor DarkGray
-Write-Host "  aplicação (RLS): postgresql://saasfar_app:saasfar_app_dev@localhost:5433/saasfar" -ForegroundColor DarkGray
+Write-Host "  superutilizador: postgresql://saasfar:$env:POSTGRES_PASSWORD@localhost:5433/saasfar" -ForegroundColor DarkGray
+Write-Host "  aplicação (RLS): postgresql://saasfar_app:$env:SAASFAR_APP_PASSWORD@localhost:5433/saasfar" -ForegroundColor DarkGray
 if (-not $SkipSeed) {
     Write-Host "  login demo:      admin@demo.gw / Demo!Admin2026" -ForegroundColor DarkGray
 }

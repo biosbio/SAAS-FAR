@@ -32,9 +32,13 @@ const bodySchema = z.object({
     .max(200),
   payments: z.array(paymentSchema).min(1).max(10),
   discount: z.number().min(0).max(100_000_000).optional(),
+  discountReason: z.string().trim().max(300).nullish(),
   change: z.number().min(0).max(100_000_000).optional(),
   customerId: idSchema.nullish(),
   localId: z.string().max(120).nullish(),
+  terminalCreatedAt: z.string().max(40).nullish(),
+  creatorUserId: idSchema.nullish(),
+  catalogCacheSavedAt: z.string().max(40).nullish(),
   prescription: z
     .object({
       doctorName: z.string().trim().min(3).max(120),
@@ -72,15 +76,19 @@ export async function POST(request: NextRequest) {
     const sale = await createSale({
       tenantId: result.session.user.tenantId,
       userId: result.session.user.id,
+      role: result.session.user.role,
       items: parsed.data.items,
       payments: parsed.data.payments.map((payment) => ({
         ...payment,
         reference: payment.reference ?? null,
       })),
       discount: parsed.data.discount,
+      discountReason: parsed.data.discountReason ?? null,
       change: parsed.data.change ?? 0,
       customerId: parsed.data.customerId ?? null,
       localId: parsed.data.localId ?? null,
+      terminalCreatedAt: parsed.data.terminalCreatedAt ?? null,
+      creatorUserId: parsed.data.creatorUserId ?? null,
       prescription: parsed.data.prescription
         ? {
             doctorName: parsed.data.prescription.doctorName,

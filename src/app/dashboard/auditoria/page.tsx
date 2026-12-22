@@ -86,9 +86,33 @@ export default async function AuditPage({
                   </td>
                   <td className="hidden px-4 py-2.5 text-slate-600 sm:table-cell">
                     {row.actor ?? '—'}
+                    {row.actor_role ? (
+                      <span className="block text-xs text-slate-400">
+                        {row.actor_role === 'support_operator'
+                          ? 'suporte interno'
+                          : row.actor_role}
+                      </span>
+                    ) : null}
                   </td>
-                  <td className="hidden max-w-xs truncate px-4 py-2.5 text-slate-500 lg:table-cell">
-                    {row.reason ?? '—'}
+                  <td className="hidden max-w-xs px-4 py-2.5 text-slate-500 lg:table-cell">
+                    <span className="block truncate">{row.reason ?? '—'}</span>
+                    {row.before_data || row.after_data ? (
+                      <details className="mt-1">
+                        <summary className="cursor-pointer text-xs text-brand-700 hover:underline">
+                          detalhes
+                        </summary>
+                        <pre className="mt-1 max-w-md overflow-x-auto whitespace-pre-wrap break-all rounded bg-slate-50 p-2 text-[11px] text-slate-600">
+                          {JSON.stringify(
+                            {
+                              antes: row.before_data ?? undefined,
+                              depois: row.after_data ?? undefined,
+                            },
+                            null,
+                            2,
+                          )}
+                        </pre>
+                      </details>
+                    ) : null}
                   </td>
                 </tr>
               ))}

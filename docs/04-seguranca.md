@@ -23,7 +23,7 @@ Fora de âmbito: receitas médicas (não são recolhidas) e dados de cartão
 | Contexto por transação | `SET LOCAL app.tenant_id` / `app.user_id` |
 | `tenant_id` nunca vem do cliente | Resolvido da sessão no servidor |
 | Testes de isolamento | E2E tenta ler/escrever com outro `tenant_id` e deve falhar |
-| Papel de serviço restrito | `app_service` (BYPASSRLS) só em jobs internos |
+| Papel de serviço restrito | Login `saasfar_service` least-privilege (herda `app_service`, BYPASSRLS próprio, nunca superutilizador — `db/10-plataforma.sql`); arranque verifica os dois pools e falha fechado |
 | Chaves Supabase | `service_role` **nunca** no browser; só no servidor |
 
 Verificação manual:
@@ -88,7 +88,8 @@ SELECT count(*) FROM products WHERE tenant_id = '<tenant-B>';
 | Clickjacking | `X-Frame-Options: DENY` / `frame-ancestors 'none'` |
 | MIME sniffing | `X-Content-Type-Options: nosniff` |
 | Vazamento de referrer | `Referrer-Policy: strict-origin-when-cross-origin` |
-| Dependências vulneráveis | `pnpm audit` em CI; Dependabot/Renovate; remover pacotes sem manutenção |
+| Dependências vulneráveis | `npm audit --audit-level=high` + typecheck + testes em CI (`.github/workflows/security.yml`, também semanal); remover pacotes sem manutenção |
+| Rotas admin previsíveis | Autorização real no servidor em cada pedido (esconder rota **não** é proteção); defesa em profundidade: `X-Robots-Tag: noindex` em `/dashboard/*`, `/login`, `/mfa`, `/api/*` (`next.config.ts`) e `robots.txt` a bloquear essas áreas |
 | SSRF | Sem fetch de URLs fornecidas pelo utilizador |
 
 Cabeçalhos mínimos:
@@ -110,6 +111,11 @@ Permissions-Policy: camera=(self), microphone=(), geolocation=()
 - `.env*` no `.gitignore`; `.env.example` só com nomes e valores falsos.
 - Verificação de segredos antes de cada push (ex.: `gitleaks`).
 - Rotação de chaves: imediata em caso de suspeita; periódica (6–12 meses).
+  Procedimento completo (incl. segredo que esteve no histórico Git = rodar
+  no deployment, sem reescrever histórico) em `07-rotacao-e-deployment.md`.
+- Seed demo (`db/04-seed.sql`) só em desenvolvimento local e só com
+  confirmação explícita (`psql -v seed_demo=confirmo`); produção nunca o
+  corre e remover demo/teste é passo antes de vender (doc 07 §4).
 - Ambientes separados: desenvolvimento, testes e produção. Dados reais só em
   produção.
 - Chaves distintas por ambiente; a chave de serviço de produção nunca é usada em
@@ -117,7 +123,24 @@ Permissions-Policy: camera=(self), microphone=(), geolocation=()
 
 ## 8. Auditoria e monitorização
 
-- `audit_log` imutável (ver `03-modelo-de-dados.md`).
+- `audit_log` imutável (ver `03-modelo-de-dados.md`); nem a app nem o
+  papel de serviço podem UPDATE/DELETE (`db/03-rls.sql`, `db/10-plataforma.sql`).
+- Escrita (`src/lib/audit.ts`), por ordem de preferência:
+  1. `insertAudit(client, …)` **dentro da transação da operação** — ou
+     comete tudo, ou nada. Já usado em suporte (pedido/decisão) e
+     configurações da farmácia.
+  2. `writeAuditOrThrow(…)` para caminhos pós-commit críticos sem
+     transação disponível: falha de auditoria lança e a operação não
+     conclui (ex.: não entregar exportação sem rasto).
+  3. `writeAudit(…)` devolve `boolean` para leituras/eventos não críticos.
+- Falha de escrita **nunca é silenciosa**: log estruturado
+  `audit_write_failed` (sem payload nem mensagem da BD, só código do
+  erro) + contador `auditFailureCount()` para monitorização.
+- **Adoção pendente noutras áreas** (mecanismo entregue na 2.ª ronda;
+  chamadas pós-commit que hoje ignoram o retorno de `writeAudit` e devem
+  migrar para 1 ou 2): `src/lib/{auth,cash,credit,customers,products,
+  purchases,sales,stock,suppliers,users,mfa-guard}.ts` e rotas
+  `src/app/api/auth/**`. Exportações já recusam entregar sem auditoria.
 - Alertas:
   - ≥ 10 logins falhados para o mesmo e-mail em 10 min;
   - login de admin fora do horário habitual da farmácia;
@@ -198,8 +221,9 @@ primeiro incidente.
 - [ ] 2FA funcional e obrigatório para admin
 - [ ] Rate limit ativo em login, 2FA e recuperação
 - [ ] Cabeçalhos de segurança verificados (securityheaders.com ≥ A)
-- [ ] `pnpm audit` sem vulnerabilidades altas/críticas
-- [ ] Segredos fora do repositório; `gitleaks` limpo
+- [ ] CI de segurança verde (`npm audit --audit-level=high` + testes)
+- [ ] Segredos fora do repositório; segredo do histórico rodado (doc 07)
+- [ ] Seed nunca corrido em produção; demo/teste removidos (doc 07 §4)
 - [ ] Backups a correr e **restauro testado**
 - [ ] Alertas configurados e a chegar a alguém
 - [ ] Política de privacidade e DPA publicados

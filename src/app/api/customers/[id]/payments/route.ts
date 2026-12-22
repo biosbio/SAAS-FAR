@@ -24,7 +24,9 @@ export async function POST(
   request: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const result = await guard('sales.create');
+  // Registar pagamento de dívida exige payments.validate (14):
+  // o técnico vende, mas não valida/baixa dívida de cliente.
+  const result = await guard('payments.validate');
 
   if (isFailure(result)) return result.response;
 
@@ -48,6 +50,7 @@ export async function POST(
     const payment = await registerCustomerPayment({
       tenantId: result.session.user.tenantId,
       userId: result.session.user.id,
+      role: result.session.user.role,
       customerId: id,
       amount: parsed.data.amount,
       method: parsed.data.method,

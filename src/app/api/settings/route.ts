@@ -38,6 +38,7 @@ export async function PUT(request: NextRequest) {
     await updateTenantSettings({
       tenantId: result.session.user.tenantId,
       userId: result.session.user.id,
+      actorRole: result.session.user.role,
       ...parsed.data,
     });
 

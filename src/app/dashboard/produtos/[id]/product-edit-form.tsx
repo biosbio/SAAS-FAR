@@ -12,9 +12,12 @@ const inputClass =
 export function ProductEditForm({
   product,
   categories,
+  canPrice,
 }: {
   product: ProductForEdit;
   categories: Category[];
+  /** Preço/compra/imposto/receita e identidade (nome/SKU/barcode) só o administrador altera. */
+  canPrice: boolean;
 }) {
   const router = useRouter();
   const [form, setForm] = useState({
@@ -92,6 +95,7 @@ export function ProductEditForm({
           <input
             id="name"
             required
+            disabled={!canPrice}
             value={form.name}
             onChange={(event) => set('name', event.target.value)}
             className={inputClass}
@@ -105,6 +109,7 @@ export function ProductEditForm({
           <input
             id="sku"
             required
+            disabled={!canPrice}
             value={form.sku}
             onChange={(event) => set('sku', event.target.value)}
             className={inputClass}
@@ -117,6 +122,7 @@ export function ProductEditForm({
           </label>
           <input
             id="barcode"
+            disabled={!canPrice}
             value={form.barcode}
             onChange={(event) => set('barcode', event.target.value)}
             className={inputClass}
@@ -162,6 +168,7 @@ export function ProductEditForm({
             id="purchasePrice"
             inputMode="decimal"
             value={form.purchasePrice}
+            disabled={!canPrice}
             onChange={(event) => set('purchasePrice', event.target.value)}
             className={inputClass}
           />
@@ -176,6 +183,7 @@ export function ProductEditForm({
             inputMode="decimal"
             required
             value={form.salePrice}
+            disabled={!canPrice}
             onChange={(event) => set('salePrice', event.target.value)}
             className={inputClass}
           />
@@ -189,6 +197,7 @@ export function ProductEditForm({
             id="taxRate"
             inputMode="decimal"
             value={form.taxRate}
+            disabled={!canPrice}
             onChange={(event) => set('taxRate', event.target.value)}
             className={inputClass}
           />
@@ -212,11 +221,18 @@ export function ProductEditForm({
         <input
           type="checkbox"
           checked={form.requiresPrescription}
+          disabled={!canPrice}
           onChange={(event) => set('requiresPrescription', event.target.checked)}
           className="h-4 w-4 rounded border-slate-300"
         />
         Exige receita médica
       </label>
+
+      {!canPrice ? (
+        <p className="text-xs text-slate-500">
+          Nome, SKU, código de barras, preços, imposto e regra de receita só o administrador altera.
+        </p>
+      ) : null}
 
       {error ? (
         <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">

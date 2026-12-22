@@ -1,17 +1,19 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import { getSession } from '@/lib/session';
-import { grantSupportAccess } from '@/lib/support';
+import { requestSupportAccess, SupportError } from '@/lib/support';
 import { idSchema } from '@/lib/validation';
 
 export const dynamic = 'force-dynamic';
 
 const bodySchema = z.object({
   tenantId: idSchema,
-  reason: z.string().min(5).max(500),
+  reason: z.string().trim().min(10).max(500),
   minutes: z.number().min(5).max(240),
 });
 
+// O pedido fica pendente: só o administrador da farmácia aprova
+// (POST /api/support/access/[id]/decision). Registar não concede acesso.
 export async function POST(request: NextRequest) {
   const session = await getSession();
 
@@ -21,7 +23,7 @@ export async function POST(request: NextRequest) {
 
   if (session.user.role !== 'support_operator') {
     return NextResponse.json(
-      { error: 'Apenas o suporte interno pode registar acessos.' },
+      { error: 'Apenas o suporte interno pode pedir acessos.' },
       { status: 403 },
     );
   }
@@ -41,7 +43,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const access = await grantSupportAccess({
+    const access = await requestSupportAccess({
       tenantId: parsed.data.tenantId,
       operatorId: session.user.id,
       reason: parsed.data.reason,
@@ -50,9 +52,15 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ ok: true, access }, { status: 201 });
   } catch (error) {
-    console.error('[support] falha ao registar acesso', error);
+    if (error instanceof SupportError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: error.status },
+      );
+    }
+    console.error('[support] falha ao registar pedido de acesso', error);
     return NextResponse.json(
-      { error: 'Não foi possível registar o acesso.' },
+      { error: 'Não foi possível registar o pedido de acesso.' },
       { status: 500 },
     );
   }

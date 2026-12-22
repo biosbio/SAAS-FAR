@@ -44,6 +44,13 @@ export default async function ProfilePage() {
         </div>
       </section>
 
+      {session.user.mustChangePassword ? (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          A sua palavra-passe foi definida pelo administrador e tem de ser
+          trocada antes de usar o resto do sistema.
+        </p>
+      ) : null}
+
       <PasswordForm />
     </div>
   );

@@ -1,4 +1,5 @@
 import { withTenant } from './db';
+import { can } from './rbac';
 
 export type ProductRow = {
   id: string;
@@ -71,6 +72,7 @@ export async function listProducts(
          LEFT JOIN (
            SELECT product_id, sum(quantity_available) AS stock
              FROM product_batches
+            WHERE expiry_date IS NULL OR expiry_date >= current_date
             GROUP BY product_id
          ) b ON b.product_id = p.id
         WHERE ($1 = '' OR p.name ILIKE '%' || $1 || '%' OR p.sku ILIKE '%' || $1 || '%'
@@ -108,8 +110,10 @@ export type BatchRow = {
 export async function listBatches(
   tenantId: string,
   userId: string,
-  options: { expiringDays?: number; limit?: number } = {},
+  options: { expiringDays?: number; limit?: number; role?: string } = {},
 ): Promise<BatchRow[]> {
+  // Custos de lote só com stock.manage (61), mesmo se a página falhar.
+  if (!options.role || !can(options.role, 'stock.manage')) return [];
   const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
   const days = options.expiringDays ?? null;
 

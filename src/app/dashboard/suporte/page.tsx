@@ -1,11 +1,19 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { formatDateTime, formatXof } from '@/lib/format';
+import { formatDateTime } from '@/lib/format';
 import { getSession } from '@/lib/session';
 import { listSupportAccess, listTenantsForSupport } from '@/lib/support';
 import { SupportPanel } from './support-panel';
 
 export const dynamic = 'force-dynamic';
+
+// Defesa em profundidade: nunca indexar a consola de suporte (a proteção
+// real é a sessão + papel + MFA verificados no servidor).
+export const metadata: Metadata = {
+  title: 'Consola de suporte — SAAS-FAR',
+  robots: { index: false, follow: false, noarchive: true },
+};
 
 export default async function SupportPage() {
   const session = await getSession();
@@ -14,8 +22,8 @@ export default async function SupportPage() {
   if (session.user.role !== 'support_operator') redirect('/dashboard');
 
   const [tenants, access] = await Promise.all([
-    listTenantsForSupport(),
-    listSupportAccess(),
+    listTenantsForSupport(session.user.id),
+    listSupportAccess(session.user.id),
   ]);
 
   return (
@@ -25,8 +33,9 @@ export default async function SupportPage() {
           Consola de suporte
         </h1>
         <p className="mt-1 text-sm text-slate-500">
-          {tenants.length} farmácia(s) na plataforma. Acesso a dados exige
-          autorização registada.
+          {tenants.length} farmácia(s) na plataforma. Pedir acesso não
+          concede nada: fica pendente até o administrador da farmácia
+          aprovar. Sem aprovação ativa só se vê nome e slug.
         </p>
       </div>
 
@@ -39,17 +48,13 @@ export default async function SupportPage() {
           city: tenant.city,
           plan: tenant.plan,
           users: tenant.users,
-          sales30d: tenant.sales_30d,
-          revenue30d: formatXof(tenant.revenue_30d),
-          lastSaleAt: tenant.last_sale_at
-            ? formatDateTime(tenant.last_sale_at)
-            : null,
+          hasActiveGrant: tenant.hasActiveGrant,
         }))}
       />
 
       <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
         <header className="border-b border-slate-100 px-4 py-3">
-          <h2 className="text-sm font-semibold">Acessos registados</h2>
+          <h2 className="text-sm font-semibold">Os meus pedidos de acesso</h2>
         </header>
         {access.length === 0 ? (
           <p className="px-4 py-8 text-center text-sm text-slate-400">
@@ -63,8 +68,13 @@ export default async function SupportPage() {
                   {row.tenant_name} · {row.operator_name}
                 </p>
                 <p className="text-xs text-slate-400">
-                  {formatDateTime(row.granted_at)} →{' '}
-                  {formatDateTime(row.expires_at)} · {row.reason}
+                  {formatDateTime(row.granted_at)} · estado:{' '}
+                  {row.status === 'pending'
+                    ? 'pendente de aprovação da farmácia'
+                    : row.status === 'approved'
+                      ? `aprovado até ${formatDateTime(row.expires_at)}`
+                      : row.status}{' '}
+                  · {row.reason}
                 </p>
               </li>
             ))}

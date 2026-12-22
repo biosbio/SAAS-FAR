@@ -8,7 +8,7 @@ const inputClass =
 
 export function CustomerForm() {
   const router = useRouter();
-  const [form, setForm] = useState({ name: '', phone: '', email: '', notes: '' });
+  const [form, setForm] = useState({ name: '', phone: '', email: '', notes: '', creditLimit: '0' });
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -21,7 +21,7 @@ export function CustomerForm() {
       const response = await fetch('/api/customers', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
+        body: JSON.stringify({ ...form, creditLimit: Number(form.creditLimit.replace(',', '.')) || 0 }),
       });
       const data = (await response.json().catch(() => ({}))) as {
         error?: string;
@@ -32,7 +32,7 @@ export function CustomerForm() {
         return;
       }
 
-      setForm({ name: '', phone: '', email: '', notes: '' });
+      setForm({ name: '', phone: '', email: '', notes: '', creditLimit: '0' });
       router.refresh();
     } catch {
       setError('Falha de ligação ao servidor.');
@@ -82,6 +82,20 @@ export function CustomerForm() {
         placeholder="Notas (opcional)"
         className={inputClass}
       />
+
+      <label className="text-xs text-slate-500 sm:col-span-2">
+        Limite de fiado autorizado (XOF) — 0 = sem fiado. Só gerente ou
+        administrador pode autorizar.
+        <input
+          inputMode="decimal"
+          value={form.creditLimit}
+          onChange={(event) =>
+            setForm((current) => ({ ...current, creditLimit: event.target.value }))
+          }
+          placeholder="Ex.: 10000"
+          className={`${inputClass} mt-1`}
+        />
+      </label>
 
       {error ? (
         <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 sm:col-span-2">

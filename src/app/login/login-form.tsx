@@ -2,11 +2,16 @@
 
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
+import {
+  bumpGeneration,
+  clearOfflineSession,
+  readIdentity,
+} from '@/lib/offline-search';
 
 export function LoginForm() {
   const router = useRouter();
-  const [email, setEmail] = useState('admin@demo.gw');
-  const [password, setPassword] = useState('Demo!Admin2026');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [tenantSlug, setTenantSlug] = useState('');
   const [showTenant, setShowTenant] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,6 +41,22 @@ export function LoginForm() {
       if (!response.ok) {
         setError(data.error ?? 'Não foi possível iniciar sessão.');
         return;
+      }
+
+      // Troca de conta neste dispositivo: as cópias offline (catálogo e
+      // clientes) da conta anterior são apagadas já, e qualquer
+      // sincronização em voo da sessão anterior é invalidada. A fila de
+      // vendas fica ligada a quem a criou, invisível para esta conta.
+      const previous = readIdentity();
+      const slug = tenantSlug.trim().toLowerCase();
+      const sameAccount =
+        previous !== null &&
+        (previous.email ?? '').toLowerCase() === email.trim().toLowerCase() &&
+        (slug === '' || (previous.tenantSlug ?? '').toLowerCase() === slug);
+      if (previous && !sameAccount) {
+        clearOfflineSession();
+      } else {
+        bumpGeneration();
       }
 
       router.replace(data.redirect ?? '/dashboard');

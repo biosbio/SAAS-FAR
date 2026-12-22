@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { listCustomers } from '@/lib/customers';
+import { listCustomers, type CustomerRow } from '@/lib/customers';
+import { canSeeCustomerFinancials } from '@/lib/credit';
 import { formatDate, formatXof } from '@/lib/format';
 import { can } from '@/lib/rbac';
 import { getSession } from '@/lib/session';
@@ -21,11 +22,13 @@ export default async function CustomersPage({
   const params = await searchParams;
   const search = params.q ?? '';
 
+  const full = canSeeCustomerFinancials(session.user.role);
   const customers = await listCustomers(
     session.user.tenantId,
     session.user.id,
-    { search },
+    { search, role: session.user.role },
   );
+  const fullCustomers = full ? (customers as CustomerRow[]) : null;
 
   return (
     <div className="space-y-6">
@@ -64,16 +67,20 @@ export default async function CustomersPage({
                 <th className="hidden px-4 py-2.5 font-medium sm:table-cell">
                   Contacto
                 </th>
-                <th className="px-4 py-2.5 text-right font-medium">Compras</th>
-                <th className="px-4 py-2.5 text-right font-medium">Total</th>
-                <th className="px-4 py-2.5 text-right font-medium">Dívida</th>
-                <th className="hidden px-4 py-2.5 font-medium md:table-cell">
-                  Desde
-                </th>
+                {full ? (
+                  <>
+                    <th className="px-4 py-2.5 text-right font-medium">Compras</th>
+                    <th className="px-4 py-2.5 text-right font-medium">Total</th>
+                    <th className="px-4 py-2.5 text-right font-medium">Dívida</th>
+                    <th className="hidden px-4 py-2.5 font-medium md:table-cell">
+                      Desde
+                    </th>
+                  </>
+                ) : null}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {customers.map((customer) => (
+              {(fullCustomers ?? customers).map((customer) => (
                 <tr key={customer.id} className="hover:bg-slate-50">
                   <td className="px-4 py-2.5 font-medium">
                     <Link
@@ -84,28 +91,34 @@ export default async function CustomersPage({
                     </Link>
                   </td>
                   <td className="hidden px-4 py-2.5 text-slate-600 sm:table-cell">
-                    {customer.phone ?? customer.email ?? '—'}
+                    {customer.phone ??
+                      ('email' in customer ? customer.email : null) ??
+                      '—'}
                   </td>
-                  <td className="px-4 py-2.5 text-right tabular-nums text-slate-600">
-                    {customer.sales_count}
-                  </td>
-                  <td className="px-4 py-2.5 text-right font-medium tabular-nums">
-                    {formatXof(customer.total_spent)}
-                  </td>
-                  <td
-                    className={
-                      Number(customer.balance) > 0
-                        ? 'px-4 py-2.5 text-right font-medium tabular-nums text-amber-700'
-                        : 'px-4 py-2.5 text-right tabular-nums text-slate-400'
-                    }
-                  >
-                    {Number(customer.balance) > 0
-                      ? formatXof(customer.balance)
-                      : '—'}
-                  </td>
-                  <td className="hidden px-4 py-2.5 text-slate-500 md:table-cell">
-                    {formatDate(customer.created_at)}
-                  </td>
+                  {'balance' in customer ? (
+                    <>
+                      <td className="px-4 py-2.5 text-right tabular-nums text-slate-600">
+                        {customer.sales_count}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-medium tabular-nums">
+                        {formatXof(customer.total_spent)}
+                      </td>
+                      <td
+                        className={
+                          Number(customer.balance) > 0
+                            ? 'px-4 py-2.5 text-right font-medium tabular-nums text-amber-700'
+                            : 'px-4 py-2.5 text-right tabular-nums text-slate-400'
+                        }
+                      >
+                        {Number(customer.balance) > 0
+                          ? formatXof(customer.balance)
+                          : '—'}
+                      </td>
+                      <td className="hidden px-4 py-2.5 text-slate-500 md:table-cell">
+                        {formatDate(customer.created_at)}
+                      </td>
+                    </>
+                  ) : null}
                 </tr>
               ))}
             </tbody>

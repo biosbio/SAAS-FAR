@@ -44,7 +44,11 @@ export default async function ProductEditPage({
         </Link>
       </div>
 
-      <ProductEditForm product={product} categories={categories} />
+      <ProductEditForm
+        product={product}
+        categories={categories}
+        canPrice={can(session.user.role, 'products.price')}
+      />
     </div>
   );
 }

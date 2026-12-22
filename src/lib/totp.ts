@@ -72,6 +72,41 @@ export function totp(
   return hotp(base32Decode(secret), Math.floor(time / 1000 / step), digits);
 }
 
+/**
+ * Verifica o código aceitando ±window passos e devolve o counter que
+ * casou (ou null). Quem chama tem de gravar esse counter e recusar
+ * qualquer código com counter <= ao último aceite — sem isso o mesmo
+ * código de 6 dígitos é reutilizável (replay) dentro da janela.
+ */
+export function verifyTotpCounter(
+  secret: string,
+  code: string,
+  window = 1,
+  time = Date.now(),
+  step = 30,
+  digits = 6,
+): number | null {
+  const normalized = code.replace(/\D/g, '');
+  if (normalized.length !== digits) return null;
+
+  const key = base32Decode(secret);
+  const counter = Math.floor(time / 1000 / step);
+  const expected = Buffer.from(normalized);
+  let matched: number | null = null;
+
+  for (let offset = -window; offset <= window; offset += 1) {
+    const candidate = Buffer.from(hotp(key, counter + offset, digits));
+    if (
+      candidate.length === expected.length &&
+      crypto.timingSafeEqual(candidate, expected)
+    ) {
+      matched = counter + offset;
+    }
+  }
+
+  return matched;
+}
+
 /** Verifica o código aceitando ±window passos (relógios ligeiramente desfasados). */
 export function verifyTotp(
   secret: string,
@@ -81,24 +116,7 @@ export function verifyTotp(
   step = 30,
   digits = 6,
 ): boolean {
-  const normalized = code.replace(/\D/g, '');
-  if (normalized.length !== digits) return false;
-
-  const key = base32Decode(secret);
-  const counter = Math.floor(time / 1000 / step);
-  const expected = Buffer.from(normalized);
-
-  for (let offset = -window; offset <= window; offset += 1) {
-    const candidate = Buffer.from(hotp(key, counter + offset, digits));
-    if (
-      candidate.length === expected.length &&
-      crypto.timingSafeEqual(candidate, expected)
-    ) {
-      return true;
-    }
-  }
-
-  return false;
+  return verifyTotpCounter(secret, code, window, time, step, digits) !== null;
 }
 
 export function otpauthUrl(

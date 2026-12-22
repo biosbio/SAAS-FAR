@@ -44,7 +44,9 @@ export async function getCashierSummary(
   tenantId: string,
   userId: string,
 ): Promise<CashierSummary> {
-  return withTenant({ tenantId, userId }, async (client) => {
+  return withTenant(
+    { tenantId, userId },
+    async (client) => {
     const totals = await client.query<{ total: string; n: number }>(
       `SELECT coalesce(sum(total), 0)::text AS total, count(*)::int AS n
          FROM sales
@@ -84,15 +86,19 @@ export async function getCashierSummary(
       ultimas: ultimas.rows,
       caixaAberta: cash.rowCount !== 0,
       caixaDesde: cash.rows[0]?.opened_at ?? null,
-    };
-  });
+      };
+    },
+    { readOnly: true },
+  );
 }
 
 export async function getDashboardData(
   tenantId: string,
   userId: string,
 ): Promise<DashboardData> {
-  return withTenant({ tenantId, userId }, async (client) => {
+  return withTenant(
+    { tenantId, userId },
+    async (client) => {
     const kpis = await client.query<{
       produtos: number;
       vendas_hoje: string;
@@ -172,6 +178,8 @@ export async function getDashboardData(
       },
       recentes: recentes.rows,
       alertas: alertas.rows,
-    };
-  });
+      };
+    },
+    { readOnly: true },
+  );
 }

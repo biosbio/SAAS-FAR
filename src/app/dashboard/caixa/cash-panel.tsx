@@ -10,7 +10,6 @@ const METHODS = [
   { value: 'psi_cedeao', label: 'PSI / CEDEAO' },
   { value: 'card', label: 'Cartão' },
   { value: 'bank_transfer', label: 'Transferência' },
-  { value: 'credit', label: 'Fiado' },
 ] as const;
 
 const XOF = new Intl.NumberFormat('pt-PT', {
@@ -29,13 +28,19 @@ type Session = {
 export function CashPanel({
   session,
   expected,
+  pendingTotal,
   total,
   salesCount,
+  blind,
 }: {
   session: Session | null;
   expected: Record<string, string>;
+  /** Digital por validar no turno (fora do total confirmado). */
+  pendingTotal: string;
   total: string;
   salesCount: number;
+  /** Contagem cega: esperado escondido até submeter (17). */
+  blind: boolean;
 }) {
   const router = useRouter();
   const [counted, setCounted] = useState<Record<string, string>>({});
@@ -140,13 +145,29 @@ export function CashPanel({
             {session.terminal ? ` · ${session.terminal}` : ''}
           </p>
         </div>
-        <div className="text-right">
-          <p className="text-xs text-slate-500">Vendido no turno</p>
-          <p className="text-lg font-semibold tabular-nums">
-            {XOF.format(Number(total))}
-          </p>
-          <p className="text-xs text-slate-400">{salesCount} venda(s)</p>
-        </div>
+        {blind ? (
+          <div className="text-right">
+            <p className="text-xs font-medium text-slate-600">
+              Contagem cega
+            </p>
+            <p className="text-xs text-slate-400">
+              Conte sem ver o esperado; a diferença aparece depois do fecho.
+            </p>
+          </div>
+        ) : (
+          <div className="text-right">
+            <p className="text-xs text-slate-500">Vendido no turno</p>
+            <p className="text-lg font-semibold tabular-nums">
+              {XOF.format(Number(total))}
+            </p>
+            <p className="text-xs text-slate-400">{salesCount} venda(s)</p>
+            {Number(pendingTotal) > 0 ? (
+              <p className="text-xs font-medium text-amber-700">
+                + {XOF.format(Number(pendingTotal))} digital por validar
+              </p>
+            ) : null}
+          </div>
+        )}
       </div>
 
       <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -160,9 +181,11 @@ export function CashPanel({
             >
               <span className="flex items-center justify-between text-xs text-slate-500">
                 {method.label}
-                <span className="tabular-nums">
-                  {XOF.format(expectedValue)}
-                </span>
+                {blind ? null : (
+                  <span className="tabular-nums">
+                    {XOF.format(expectedValue)}
+                  </span>
+                )}
               </span>
               <input
                 inputMode="decimal"
@@ -185,7 +208,7 @@ export function CashPanel({
         value={notes}
         onChange={(event) => setNotes(event.target.value)}
         rows={2}
-        placeholder="Observações do turno (opcional)"
+        placeholder="Observações do turno (obrigatório se houver diferença)"
         className="mt-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
       />
 

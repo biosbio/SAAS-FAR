@@ -8,11 +8,11 @@ services:
     environment:
       POSTGRES_DB: saasfar
       POSTGRES_USER: saasfar
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-saasfar_dev}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD forte no .env}
       POSTGRES_INITDB_ARGS: "--data-checksums"
       TZ: Africa/Bissau
     ports:
-      - "${POSTGRES_PORT:-5433}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
     volumes:
       - saasfar_pgdata:/var/lib/postgresql/data
       - ./db:/db:ro
