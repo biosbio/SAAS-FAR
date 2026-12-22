@@ -115,6 +115,7 @@ CREATE TABLE tenants (
   status          app.tenant_status NOT NULL DEFAULT 'trial',
   plan_id         uuid REFERENCES plans(id),
   trial_ends_at   timestamptz,
+  max_users_override integer CHECK (max_users_override IS NULL OR max_users_override > 0),
   created_at      timestamptz NOT NULL DEFAULT now(),
   updated_at      timestamptz NOT NULL DEFAULT now(),
   deleted_at      timestamptz

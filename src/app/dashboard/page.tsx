@@ -5,6 +5,7 @@ import {
   getDashboardData,
 } from '@/lib/dashboard';
 import { formatDateTime, formatNumber, formatXof } from '@/lib/format';
+import { getExpiryNotice, getOnboardingChecklist } from '@/lib/onboarding';
 import { can } from '@/lib/rbac';
 import { getSession } from '@/lib/session';
 
@@ -159,7 +160,14 @@ export default async function DashboardPage() {
     );
   }
 
-  const data = await getDashboardData(session.user.tenantId, session.user.id);
+  const [data, expiry, checklist] = await Promise.all([
+    getDashboardData(session.user.tenantId, session.user.id),
+    getExpiryNotice(session.user.tenantId),
+    role === 'pharmacy_admin'
+      ? getOnboardingChecklist(session.user.tenantId, session.user.id)
+      : Promise.resolve([]),
+  ]);
+  const pendingSteps = checklist.filter((step) => !step.done);
 
   const kpis = [
     {
@@ -194,6 +202,51 @@ export default async function DashboardPage() {
           Resumo de {session.user.tenantName ?? 'a farmácia'}.
         </p>
       </div>
+
+      {expiry.state === 'expiring' || expiry.state === 'expired' ? (
+        <section
+          className={`rounded-2xl border px-4 py-3 text-sm ${
+            expiry.state === 'expired'
+              ? 'border-red-200 bg-red-50 text-red-800'
+              : 'border-amber-200 bg-amber-50 text-amber-900'
+          }`}
+        >
+          {expiry.state === 'expired'
+            ? 'A validade da subscrição terminou. O sistema continua a funcionar — fale com o suporte para renovar.'
+            : `A subscrição expira em ${expiry.daysLeft} dia(s). Fale com o suporte para renovar a tempo.`}
+        </section>
+      ) : null}
+
+      {pendingSteps.length > 0 ? (
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <h2 className="text-sm font-semibold">
+            Primeiros passos ({checklist.length - pendingSteps.length}/
+            {checklist.length})
+          </h2>
+          <ul className="mt-2 space-y-1.5 text-sm">
+            {checklist.map((step) => (
+              <li key={step.key} className="flex items-center gap-2">
+                <span
+                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                    step.done
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : 'bg-slate-100 text-slate-500'
+                  }`}
+                >
+                  {step.done ? '✓' : '·'}
+                </span>
+                {step.done ? (
+                  <span className="text-slate-400 line-through">{step.label}</span>
+                ) : (
+                  <Link href={step.href} className="font-medium text-brand-700 hover:underline">
+                    {step.label}
+                  </Link>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <section className="grid gap-2 sm:grid-cols-3">
         {canSell ? (

@@ -3,7 +3,9 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { formatDateTime } from '@/lib/format';
 import { getSession } from '@/lib/session';
+import { listPharmacies, listPlans } from '@/lib/onboarding';
 import { listSupportAccess, listTenantsForSupport } from '@/lib/support';
+import { PharmacyPanel } from './pharmacy-panel';
 import { SupportPanel } from './support-panel';
 
 export const dynamic = 'force-dynamic';
@@ -21,9 +23,11 @@ export default async function SupportPage() {
   if (!session) redirect('/login');
   if (session.user.role !== 'support_operator') redirect('/dashboard');
 
-  const [tenants, access] = await Promise.all([
+  const [tenants, access, plans, pharmacies] = await Promise.all([
     listTenantsForSupport(session.user.id),
     listSupportAccess(session.user.id),
+    listPlans(),
+    listPharmacies(),
   ]);
 
   return (
@@ -38,6 +42,25 @@ export default async function SupportPage() {
           aprovar. Sem aprovação ativa só se vê nome e slug.
         </p>
       </div>
+
+      <PharmacyPanel
+        plans={plans.map((plan) => ({
+          id: plan.id,
+          name: plan.name,
+          priceXof: plan.price_xof,
+          billingPeriod: plan.billing_period,
+          maxUsers: plan.max_users,
+        }))}
+        pharmacies={pharmacies.map((pharmacy) => ({
+          ...pharmacy,
+          periodEnd: pharmacy.periodEnd
+            ? new Date(pharmacy.periodEnd).toISOString()
+            : null,
+          lastActivity: pharmacy.lastActivity
+            ? new Date(pharmacy.lastActivity).toISOString()
+            : null,
+        }))}
+      />
 
       <SupportPanel
         tenants={tenants.map((tenant) => ({

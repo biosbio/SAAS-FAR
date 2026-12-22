@@ -71,7 +71,7 @@ docker compose exec -T db psql -U saasfar -d postgres -v ON_ERROR_STOP=1 `
 Assert-LastExitCode "CREATE DATABASE"
 
 Write-Host "==> 4/6  A aplicar o esquema" -ForegroundColor Cyan
-$files = @('01-schema.sql', '02-partitions.sql', '03-rls.sql', '06-correcoes-criticas.sql', '07-seguranca.sql', '08-auditoria.sql', '09-segunda-ronda.sql', '10-plataforma.sql', '11-rejeitar-pagamento-digital.sql', '12-receita-opcional.sql')
+$files = @('01-schema.sql', '02-partitions.sql', '03-rls.sql', '06-correcoes-criticas.sql', '07-seguranca.sql', '08-auditoria.sql', '09-segunda-ronda.sql', '10-plataforma.sql', '11-rejeitar-pagamento-digital.sql', '12-receita-opcional.sql', '13-onboarding.sql')
 if (-not $SkipSeed) { $files += '04-seed.sql' }
 
 foreach ($file in $files) {

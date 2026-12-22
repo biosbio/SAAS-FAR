@@ -17,6 +17,7 @@ Esquema PostgreSQL do SAAS-FAR. Aplicado em quatro passos, por esta ordem:
 | `10-plataforma.sql` | 2.ª ronda: login de serviço least-privilege (`saasfar_service`), aprovação de suporte travada na BD, auditoria imutável p/ o serviço |
 | `11-rejeitar-pagamento-digital.sql` | Rejeitar digital por validar com motivo: dívida fica, venda com cliente vira fiado, sem cliente valor por cobrar/perda |
 | `12-receita-opcional.sql` | Receita opcional: venda nunca bloqueada por falta de receita; regista apresentada/foto/não apresentada |
+| `13-onboarding.sql` | Onboarding pelo suporte: planos base garantidos, limite de utilizadores por farmácia |
 
 ## Aplicar
 
@@ -44,6 +45,7 @@ psql -U saasfar -d saasfar -v ON_ERROR_STOP=1 -f /db/09-segunda-ronda.sql
 psql -U saasfar -d saasfar -v ON_ERROR_STOP=1 -f /db/10-plataforma.sql
 psql -U saasfar -d saasfar -v ON_ERROR_STOP=1 -f /db/11-rejeitar-pagamento-digital.sql
 psql -U saasfar -d saasfar -v ON_ERROR_STOP=1 -f /db/12-receita-opcional.sql
+psql -U saasfar -d saasfar -v ON_ERROR_STOP=1 -f /db/13-onboarding.sql
 # Seed demo: SÓ desenvolvimento local e SÓ com confirmação explícita.
 # Sem `-v seed_demo=confirmo` o ficheiro recusa correr (mesmo em BD vazia),
 # e recusa também se já houver farmácia/utilizador real.

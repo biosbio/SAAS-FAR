@@ -161,6 +161,7 @@ async function assertSeatAvailable(
   }>(
     `SELECT
        COALESCE(
+         (SELECT max_users_override FROM tenants WHERE id = $1),
          (SELECT p.max_users FROM subscriptions sub
             JOIN plans p ON p.id = sub.plan_id
            WHERE sub.tenant_id = $1
