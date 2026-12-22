@@ -11,7 +11,8 @@
     "smoke": "node --env-file=.env.local scripts/smoke.mjs",
     "smoke:sales": "node --env-file=.env.local scripts/smoke-sales.mjs",
     "smoke:ops": "node --env-file=.env.local scripts/smoke-ops.mjs",
-    "db:apply": "powershell -NoProfile -ExecutionPolicy Bypass -File db/apply.ps1"
+    "db:apply": "powershell -NoProfile -ExecutionPolicy Bypass -File db/apply.ps1",
+    "support:create": "node scripts/criar-conta-suporte.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

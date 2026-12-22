@@ -57,14 +57,25 @@ Passo obrigatório, com aprovação do dono, na base que vai para clientes:
 2. Confirmar que planos/produtos/clientes de demonstração não estão na
    base de produção (se o seed alguma vez correu lá, tratar as senhas
    demo como comprometidas e rodar o §2 inteiro).
-3. Criar a primeira farmácia real e o seu administrador com senha forte
-   definida no momento, 2FA ativo, e testar o login.
+3. Criar a **primeira conta de suporte** (a do dono) com
+   `scripts/criar-conta-suporte.mjs`: sem seed não há nenhuma conta para
+   entrar na consola e criar farmácias. O script recusa correr se já
+   existir conta de suporte, gera uma senha temporária mostrada uma
+   única vez e a conta nasce com troca de senha + MFA obrigatórios.
+   A ligação de administração vai só por variável de ambiente
+   (`DATABASE_URL_ADMIN`; no Supabase, ligação direta/session pooler
+   como `postgres`, utilizador `postgres.<project-ref>` no pooler
+   partilhado) — nunca por argumento nem no repositório.
+4. Entrar com essa conta, trocar a senha, ativar o MFA e criar a
+   primeira farmácia real pelo onboarding da consola de suporte.
 
 ## 5. Checklist curta de lançamento (plataforma)
 
 - [ ] Segredos do §2 rodados neste deployment; nenhum valor do repositório
 - [ ] `DATABASE_URL`/`DATABASE_URL_APP` least-privilege (§3), TLS verificado
 - [ ] Seed nunca corrido em produção; demo/teste removidos (§4)
+- [ ] Primeira conta de suporte criada pelo script de arranque (§4),
+      senha trocada e MFA ativo; farmácias criadas só pelo onboarding
 - [ ] HTTPS real + `TRUST_PROXY` só atrás de proxy de confiança
 - [ ] Backups a correr e **restauro testado** (docs/05), com pós-restauro
 - [ ] CI de segurança verde (`.github/workflows/security.yml`:
