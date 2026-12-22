@@ -21,18 +21,26 @@ fornecedores, fecho de caixa, relatórios e identidade visual própria por farm�
 | Esqueleto da aplicação (Next.js 16 + React 19 + Tailwind 4) | ✅ concluído |
 | Autenticação (bcrypt, sessões, 2FA TOTP) | ✅ concluído |
 | Painel inicial com KPIs do tenant | ✅ concluído |
-| Testes unitários + smoke HTTP | ✅ concluído (19 + 21) |
+| Testes unitários + smoke HTTP | ✅ concluído (89 unitários; smokes 23+36+62) |
 | Núcleo de vendas (POS, catálogo, stock, relatórios) | ✅ concluído |
 | Entradas de stock, caixa e utilizadores | ✅ concluído |
 | Clientes, fornecedores e configuração da farmácia | ✅ concluído |
 | Auditoria, perfil, exportações e consola de suporte | ✅ concluído |
-| POS offline (fila local + sincronização) | ✅ concluído |
+| POS offline (catálogo/clientes em cache, fila ligada ao criador) | ✅ concluído |
 | Fatura imprimível com dados da farmácia | ✅ concluído |
 | Compras a fornecedores (encomenda → receção) | ✅ concluído |
 | Perfis distintos: vendedor vs administrador | ✅ concluído |
-| Módulo de receitas médicas | ⏳ próximo |
+| Registo de receitas médicas (médico + licença + data) | ✅ concluído |
+| Correções críticas anti-fraude/segurança (2026-12-19) | ✅ concluído |
+| Auditoria de segurança completa + correções (2026-12-19) | ✅ aplicado localmente, por reauditar |
 
-**Fase atual:** 2 — Operação diária completa. Próximo: receitas médicas, encomendas a fornecedores e relatórios fiscais.
+**Fase atual:** 2 — Operação diária completa, com as regras anti-fraude
+fechadas no servidor (lote expirado não vende, desconto e preço só do
+administrador, fiado com limite autorizado, contagem cega do caixa,
+receção com quantidade contada, suporte só com aprovação da farmácia).
+Próximo: reauditar as correções, criação de farmácias/onboarding e
+logo/fotos por farmácia. Dados demo/teste continuam presentes e serão
+removidos antes de vender.
 
 ---
 
@@ -52,8 +60,8 @@ npm install
 npm run dev
 ```
 
-Abrir <http://localhost:3000>. Conta de demonstração: `admin@demo.gw` /
-`Demo!Admin2026`.
+Abrir <http://localhost:3000>. A conta de demonstração do seed é só para
+desenvolvimento local — nunca usar em produção nem mostrar no ecrã de login.
 
 | Comando | Efeito |
 |---|---|
@@ -65,6 +73,36 @@ Abrir <http://localhost:3000>. Conta de demonstração: `admin@demo.gw` /
 | `npm run smoke:sales` | Teste HTTP do fluxo de vendas e stock |
 | `npm run smoke:ops` | Teste HTTP de stock, caixa, utilizadores, cadastros, exportações e suporte |
 | `npm run db:apply` | Recria a base local e corre os testes de RLS |
+
+Notas de segurança da plataforma:
+
+- `npm run dev` escuta só em `127.0.0.1` (as contas demo do seed têm
+  palavras-passe conhecidas; nunca expor o dev server à rede).
+- Dois logins de BD distintos e obrigatórios: `DATABASE_URL` = serviço
+  least-privilege `saasfar_service` (herda os privilégios de
+  `app_service` e tem BYPASSRLS próprio — o atributo não é herdado;
+  **nunca** superutilizador/dono); `DATABASE_URL_APP` = aplicação
+  `saasfar_app`, que herda apenas `app_user` (sujeita a RLS). A app
+  recusa arrancar se o papel da aplicação ignorar a RLS, se os dois
+  pools partilharem o utilizador e, em produção, se o serviço não for
+  least-privilege.
+- O seed demo (`db/04-seed.sql`, contas com senhas conhecidas) recusa
+  correr sem confirmação explícita (`psql -v seed_demo=confirmo`), mesmo
+  em base vazia, e recusa se já houver dados reais. Só o fluxo local
+  `db/apply.ps1` passa a confirmação; produção nunca corre o seed e
+  remover demo/teste é passo antes de vender (`docs/07`).
+- Rotas admin/suporte são previsíveis por desenho: a proteção é a
+  autorização no servidor, não esconder a rota. Como defesa em
+  profundidade há `X-Robots-Tag: noindex` + `robots.txt` a bloquear
+  `/dashboard/`, `/api/`, `/login` e `/mfa`.
+- Scan de dependências em CI: `.github/workflows/security.yml`
+  (`npm audit --audit-level=high` + typecheck + testes; semanal também).
+- Fora de localhost, as duas URLs exigem TLS (`?sslmode=verify-full`).
+- `TRUST_PROXY=1` só atrás de proxy de confiança que sobrescreva
+  `X-Forwarded-For` (ex.: Vercel); caso contrário o cabeçalho é removido.
+- Suporte interno não se auto-concede acesso: o pedido fica pendente até
+  o administrador da farmácia aprovar em Configurações (janela temporária,
+  revogável, auditada com o nome do operador).
 
 ---
 
@@ -109,6 +147,7 @@ SAAS-FAR/
 │  ├─ 03-rls.sql
 │  ├─ 04-seed.sql
 │  ├─ 05-test-rls.sql
+│  ├─ 06-correcoes-criticas.sql
 │  └─ apply.ps1
 ├─ src/
 │  ├─ proxy.ts            ← guarda de rotas (antigo middleware)
