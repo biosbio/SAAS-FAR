@@ -1,0 +1,43 @@
+# SAAS-FAR — CI de segurança (checklist item 22: scan de dependências).
+# Ficheiro local: só passa a correr quando o repositório for publicado
+# no GitHub com aprovação do dono. Sem segredos aqui.
+name: Segurança
+
+on:
+  push:
+  pull_request:
+  schedule:
+    # Semanal: apanha vulnerabilidades novas mesmo sem commits.
+    - cron: '17 6 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: seguranca-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dependencias-e-testes:
+    name: npm audit + typecheck + testes
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Instalar dependências (lockfile)
+        run: npm ci
+
+      - name: Scan de dependências (falha em high/critical)
+        run: npm audit --audit-level=high
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Testes unitários
+        run: npm test
